@@ -2,19 +2,22 @@
 
     python -m preflight inspect <工程.eprj3> [--pcb 名称或uuid] [--json 输出.json]
     python -m preflight crosscheck <工程.eprj3> [--pcb 名称或uuid] [--exe lceda-pro路径] [--no-drc]
+    python -m preflight check <工程.eprj3> [--pcb 名称或编号] [--json]
 """
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 from . import __version__
+from . import eda_cli
 from .board import build_board
 from .project import ProjectError, choose_pcb, list_pcbs
 from .records import pcb_document
-from . import eda_cli
+from .rules.electrical import run_electrical
 
 
 def cmd_inspect(args) -> int:
@@ -68,6 +71,62 @@ def cmd_crosscheck(args) -> int:
     return 0 if rep["match"] else 1
 
 
+def _disp_width(s: str) -> int:
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
+
+
+def format_findings(findings: list[dict]) -> str:
+    """中文表格，按 必改 / 风险 / 建议 分组，同组内保持传入顺序。"""
+    if not findings:
+        return "未发现电气问题"
+    rows = []
+    for sev in ("必改", "风险", "建议"):
+        group = [f for f in findings if f["severity"] == sev]
+        if group:
+            rows.append([f"{sev} ({len(group)})", "", "", "", "", ""])
+        for f in group:
+            at = f["at_mm"]
+            rows.append([sev, f["rule"], f["message"], " ".join(f["refs"]) or "-",
+                         " ".join(f["nets"]) or "-",
+                         "-" if at is None else f"({at[0]}, {at[1]})"])
+    head = ["级别", "规则", "说明", "位号", "网络", "坐标(mm)"]
+    rows = [head] + rows
+    widths = [max(_disp_width(r[i]) for r in rows) for i in range(len(head))]
+    out = []
+    for n, r in enumerate(rows):
+        cells = [c + " " * (widths[i] - _disp_width(c)) for i, c in enumerate(r)]
+        out.append("  ".join(cells).rstrip())
+        if n == 0:
+            out.append("  ".join("-" * w for w in widths))
+    return "\n".join(out)
+
+
+def cmd_check(args) -> int:
+    try:
+        pcbs = list_pcbs(args.project)
+        sel = args.pcb
+        if sel is not None and sel.isdigit():
+            ref = pcbs[int(sel) - 1]            # 编号从 1 开始，顺序同 inspect 的列表
+        else:
+            ref = choose_pcb(pcbs, sel)
+    except (ProjectError, IndexError) as e:
+        print(f"错误：{e if isinstance(e, ProjectError) else f'PCB 编号 {sel} 超出范围（共 {len(pcbs)} 个）'}",
+              file=sys.stderr)
+        return 2
+    board = build_board(pcb_document(ref.file))
+    findings = run_electrical(board)
+    if args.json:
+        counts = {s: sum(1 for f in findings if f["severity"] == s) for s in ("必改", "风险", "建议")}
+        print(json.dumps({"pcb": ref.title, "counts": counts, "findings": findings},
+                         ensure_ascii=False, indent=2))
+    else:
+        print(f"PCB：{ref.title}")
+        print(format_findings(findings))
+    for w in board.warnings:
+        print(f"提示：{w}", file=sys.stderr)
+    return 1 if any(f["severity"] == "必改" for f in findings) else 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="preflight", description="立创 EDA 投产前独立审核（只读）")
     ap.add_argument("--version", action="version", version=__version__)
@@ -83,6 +142,11 @@ def main(argv=None) -> int:
     c.add_argument("--exe", help=f"lceda-pro 可执行文件（也可用环境变量 {eda_cli.ENV_EXE}）")
     c.add_argument("--no-drc", action="store_true", help="不跑官方 DRC")
     c.set_defaults(func=cmd_crosscheck)
+    k = sub.add_parser("check", help="电气规则检查（单点网络 / 未接网络焊盘 / 网络名异常 / 孤立铜）")
+    k.add_argument("project", help=".eprj3 工程文件")
+    k.add_argument("--pcb", help="工程有多个 PCB 时指定名称、uuid 或编号（从 1 开始）")
+    k.add_argument("--json", action="store_true", help="输出 JSON")
+    k.set_defaults(func=cmd_check)
     args = ap.parse_args(argv)
     return args.func(args)
 

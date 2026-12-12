@@ -83,6 +83,11 @@ python -m preflight inspect <工程>.eprj3 --pcb PCB1 --json board.json
 # 只在工程副本上打开；结束后自动核对原工程文件未被改动
 python -m preflight crosscheck <工程>.eprj3 --pcb PCB1 --exe <lceda-pro 可执行文件路径>
 
+# 电气规则检查：单点网络 / 未接网络的焊盘 / 网络名异常 / 孤立铜（纯离线，不需要打开 EDA）
+# 有"必改"级问题时退出码为 1，方便接进脚本或 CI
+python -m preflight check <工程>.eprj3 --pcb PCB1          # 中文表格
+python -m preflight check <工程>.eprj3 --pcb PCB1 --json   # JSON
+
 # 运行自动化测试
 python -m unittest discover -s tests -t . -v
 ```
