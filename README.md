@@ -1,5 +1,7 @@
 # 立创 EDA 投产前独立审核 Agent（LCEDA Preflight Agent）
 
+[![tests](https://github.com/Fpj5085/lceda-preflight-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Fpj5085/lceda-preflight-agent/actions/workflows/ci.yml)
+
 > #嘉立创EDA AI生态热身赛 · AI Agent 赛道
 
 ## 一句话定位
@@ -20,7 +22,7 @@
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| 1 | 读板：`.eprj3` → 统一板模型（官方 `lceda-pro` 无界面命令行） | 进行中 |
+| 1 | 读板：`.eprj3` → 统一板模型。已完成纯文件读取（不需打开 EDA）；官方 `lceda-pro` 无界面命令行接入中 | 进行中 |
 | 2 | 电气规则：断网 / 短路 / 悬空 / 网络名 | 待开始 |
 | 3 | 工艺规则：孔环 / 钻孔 / 阻焊 / 丝印；报告分 必改 / 风险 / 建议 三级 | 待开始 |
 | 4 | Agent Skill 闭环：审核 → 修改建议 → 改副本 → 复查 | 待开始 |
@@ -31,7 +33,28 @@
 - 嘉立创 EDA 专业版（含官方 `lceda-pro` 命令行）
 - Python 3.10+
 
-安装与运行命令将随第 1 阶段代码一起补充。
+## 快速开始
+
+当前只依赖 Python 标准库，无需安装第三方包。
+
+```bash
+# 读取工程，输出板子概况（只读，不会修改工程文件）
+python -m preflight inspect <工程目录>/<工程名>.eprj3
+
+# 工程里有多个 PCB 时指定其一，并导出完整板模型
+python -m preflight inspect <工程>.eprj3 --pcb PCB1 --json board.json
+
+# 运行自动化测试
+python -m unittest discover -s tests -t . -v
+```
+
+输出示例（一块 2 层小车控制板）：
+
+```json
+{"pcb": "PCB1", "copper_layers": 2, "components": 20, "tracks": 302,
+ "track_length_mm": 1440.97, "vias": 38, "pours": 2, "nets": 20,
+ "board_size_mm": [99.06, 48.26], "warnings": 0}
+```
 
 ## 许可证
 
