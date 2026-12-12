@@ -57,7 +57,7 @@ $ python -m preflight audit 我的板子.eprj3
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| 1 | 读板：`.eprj3` → 统一板模型。纯文件读取已完成；官方 `lceda-pro` 无界面命令行已在 4.1.128 实测打通，正在接入 | 进行中 |
+| 1 | 读板：`.eprj3` → 统一板模型。纯文件读取 + 官方 `lceda-pro` 无界面对照（`crosscheck`）已完成，样例板逐项一致 | 进行中 |
 | 2 | 电气规则：断网 / 短路 / 悬空 / 网络名 | 待开始 |
 | 3 | 工艺规则：孔环 / 钻孔 / 阻焊 / 丝印；报告分 必改 / 风险 / 建议 三级 | 待开始 |
 | 4 | Agent Skill 闭环：审核 → 修改建议 → 改副本 → 复查 | 待开始 |
@@ -78,6 +78,10 @@ python -m preflight inspect <工程目录>/<工程名>.eprj3
 
 # 工程里有多个 PCB 时指定其一，并导出完整板模型
 python -m preflight inspect <工程>.eprj3 --pcb PCB1 --json board.json
+
+# 与官方 lceda-pro 实机读取逐项对照，并附官方 DRC（需嘉立创 EDA 专业版 4.1.128+）
+# 只在工程副本上打开；结束后自动核对原工程文件未被改动
+python -m preflight crosscheck <工程>.eprj3 --pcb PCB1 --exe <lceda-pro 可执行文件路径>
 
 # 运行自动化测试
 python -m unittest discover -s tests -t . -v

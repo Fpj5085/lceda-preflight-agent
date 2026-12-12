@@ -13,6 +13,9 @@ from .records import Document
 MIL_TO_MM = 0.0254
 COPPER_TYPES = ("TOP", "BOTTOM", "SIGNAL", "INNER", "PLANE")
 OUTLINE_TYPE = "OUTLINE"
+# 短于此长度的走线记为"微小线段"：实测嘉立创加载工程时会丢弃这类线头（如 0.1 mil 长的残段），
+# 文件里有、编辑器里看不到，往往是手工/自动布线留下的碎线。
+MICRO_TRACK_MM = 0.01
 
 
 def mm(v):
@@ -91,6 +94,7 @@ class Board:
             "components": len(self.components),
             "tracks": len(self.tracks),
             "track_length_mm": round(sum(t["length_mm"] for t in self.tracks), 2),
+            "micro_tracks": sum(1 for t in self.tracks if t.get("micro")),
             "vias": len(self.vias),
             "pours": len(self.pours),
             "nets": len(self.nets),
@@ -159,6 +163,7 @@ def build_board(pcb: Document) -> Board:
             "start_mm": [x0, y0], "end_mm": [x1, y1], "width_mm": mm(x.get("width")),
             "length_mm": round(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5, 5),
         })
+        b.tracks[-1]["micro"] = b.tracks[-1]["length_mm"] < MICRO_TRACK_MM
 
     for vid, x in pcb.latest("VIA").items():
         b.vias.append({
