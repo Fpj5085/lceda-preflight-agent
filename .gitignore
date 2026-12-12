@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+out/
+*.log
+# 本地工程与私有数据不入库
+*.eprj3.bak
+private/
+local/
+.env
