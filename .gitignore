@@ -9,3 +9,6 @@ out/
 private/
 local/
 .env
+*.lck
+~*.lck
+*.kicad_prl

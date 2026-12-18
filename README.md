@@ -1,6 +1,6 @@
 # 立创 EDA 投产前独立审核 Agent（LCEDA Preflight Agent）
 
-[![tests](https://github.com/Fpj5085/lceda-preflight-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Fpj5085/lceda-preflight-agent/actions/workflows/ci.yml)
+[![tests](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 
 > #嘉立创EDA AI生态热身赛 · AI Agent 赛道
 

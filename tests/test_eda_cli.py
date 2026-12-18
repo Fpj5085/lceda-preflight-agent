@@ -121,6 +121,16 @@ class Adapter(unittest.TestCase):
             eda_cli.find_exe(str(Path(self.tmp.name) / "nope.exe"))
         self.assertEqual(cm.exception.code, "EXE_NOT_FOUND")
 
+    def test_rejects_work_dir_inside_original_project(self):
+        # Astra P2-04：work_dir 指向原工程目录或其子目录时必须直接拒绝，绝不在原工程内创建临时目录
+        sha0 = eda_cli.tree_sha256(self.root)
+        for bad_wd in (self.root, self.root / "nested_tmp"):
+            with self.assertRaises(eda_cli.CliError) as cm:
+                self.run_live(FakeLceda(), work_dir=bad_wd)
+            self.assertEqual(cm.exception.code, "INVALID_WORK_DIR")
+        self.assertFalse((self.root / "nested_tmp").exists())
+        self.assertEqual(eda_cli.tree_sha256(self.root), sha0)
+
 
 class Crosscheck(unittest.TestCase):
     def test_micro_track_is_known_difference(self):
@@ -138,6 +148,19 @@ class Crosscheck(unittest.TestCase):
             self.assertEqual(rep["tracks"]["known_differences"], ["tm"])
             live.vias = []
             self.assertFalse(crosscheck(board, live)["match"])
+
+    def test_case_colliding_net_is_known_difference(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            low_via = rec("VIA", "v2", {"netName": "vcc", "centerX": 100, "centerY": 100,
+                                        "holeDiameter": 12, "viaDiameter": 24})
+            ref = choose_pcb(list_pcbs(make_project(root, extra_lines=[low_via])))
+            board = build_board(pcb_document(ref.file))
+            live = eda_cli.LiveResult(components=["c1", "c2"], tracks=["t1"], vias=["v1", "v2"], pours=["q1"],
+                                      nets=["VCC", "GND"])
+            rep = crosscheck(board, live)
+            self.assertTrue(rep["match"])
+            self.assertEqual(rep["nets"]["known_differences"], ["vcc"])
 
 
 if __name__ == "__main__":

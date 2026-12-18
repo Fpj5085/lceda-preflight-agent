@@ -26,28 +26,40 @@ from typing import Callable
 ENV_EXE = "LCEDA_PRO_EXE"
 DEFAULT_TIMEOUT_S = 180
 
-# 运行在编辑器里的只读脚本：等工程就绪 → 打开 PCB 文档 → 读图元 → （可选）跑官方 DRC
+# 运行在编辑器里的只读脚本：等待并打开目标 PCB 文档 → 激活标签页 → 读图元 ID 与网络 → （可选）跑官方 DRC
 LIVE_JS = r"""
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const a = __CLI__.args;
-let info = null;
-for (let i = 0; i < 60 && !info; i++) {
-  try { info = await eda.dmt_Project.getCurrentProjectInfo(); } catch (e) {}
-  if (!info) await sleep(500);
+let opened = null;
+for (let i = 0; i < 60; i++) {
+  try {
+    opened = await eda.dmt_EditorControl.openDocument(a.pcb);
+    if (opened && String(opened).indexOf(a.pcb) === 0) break;
+  } catch (e) {}
+  await sleep(500);
 }
-if (!info) throw new Error("PROJECT_NOT_READY");
-const opened = await eda.dmt_EditorControl.openDocument(a.pcb);
 if (!opened || String(opened).indexOf(a.pcb) !== 0) throw new Error("OPEN_DOCUMENT_FAILED " + opened);
-await sleep(1500);
-const ids = async (cls) => (await eda[cls].getAll()).map(p => p.primitiveId);
+try { await eda.dmt_EditorControl.activateDocument(opened); } catch (e) {}
+for (let i = 0; i < 20; i++) {
+  try {
+    const cur = await eda.dmt_SelectControl.getCurrentDocumentInfo();
+    if (cur && cur.uuid === a.pcb) break;
+  } catch (e) {}
+  await sleep(300);
+}
+await sleep(800);
+const pidOf = p => (p && p.primitiveId !== undefined && p.primitiveId !== null)
+  ? p.primitiveId
+  : (p && typeof p.getState_PrimitiveId === "function" ? p.getState_PrimitiveId() : null);
+const ids = async (cls) => (await eda[cls].getAll()).map(pidOf).filter(Boolean);
 const out = {
   components: await ids("pcb_PrimitiveComponent"),
   tracks: await ids("pcb_PrimitiveLine"),
   vias: await ids("pcb_PrimitiveVia"),
   pours: await ids("pcb_PrimitivePour"),
-  nets: await eda.pcb_Net.getAllNetsName(),
+  nets: (await eda.pcb_Net.getAllNetsName()).filter(Boolean),
 };
-if (a.drc) out.drc = await eda.pcb_Drc.check(true, false, true);
+if (a.drc) out.drc = JSON.parse(JSON.stringify(await eda.pcb_Drc.check(true, false, true)));
 return out;
 """
 
@@ -62,14 +74,33 @@ class CliError(Exception):
 Transport = Callable[[list, float], tuple]
 
 
+def _default_exe_candidates() -> list[str]:
+    """跨平台常规安装位置自动发现（仅读取标准系统环境变量，不含任何硬编码私人路径）。"""
+    cands: list[str] = []
+    env_val = os.environ.get(ENV_EXE)
+    if env_val:
+        cands.append(env_val)
+    which_val = shutil.which("lceda-pro")
+    if which_val:
+        cands.append(which_val)
+    exe_name = "lceda-pro.exe" if os.name == "nt" else "lceda-pro"
+    for root_var in ("LOCALAPPDATA", "ProgramFiles", "ProgramW6432"):
+        root = os.environ.get(root_var)
+        if not root:
+            continue
+        for sub in ("lceda-pro", "LCEDA-Pro", os.path.join("Programs", "lceda-pro"), os.path.join("Programs", "LCEDA-Pro")):
+            cands.append(os.path.join(root, sub, exe_name))
+    return cands
+
+
 def find_exe(explicit: str | None = None) -> str:
     """显式指定的路径不存在时直接报错，不悄悄换用别的安装。"""
     if explicit:
         if Path(explicit).exists():
             return str(explicit)
         raise CliError("EXE_NOT_FOUND", f"指定的 lceda-pro 不存在：{explicit}")
-    for cand in (os.environ.get(ENV_EXE), shutil.which("lceda-pro")):
-        if cand and Path(cand).exists():
+    for cand in _default_exe_candidates():
+        if cand and Path(cand).is_file():
             return str(cand)
     raise CliError("EXE_NOT_FOUND", f"找不到 lceda-pro 可执行文件：请用 --exe 指定，或设置环境变量 {ENV_EXE}")
 
@@ -193,11 +224,17 @@ class LiveResult:
 
 @contextmanager
 def _copied_project(project_file: Path, work_dir: Path | None):
-    src = project_file.parent
-    tmp = Path(tempfile.mkdtemp(prefix="preflight-", dir=work_dir))
+    src = project_file.resolve().parent
+    wd = None
+    if work_dir is not None:
+        wd = Path(work_dir).resolve()
+        if wd == src or src in wd.parents:
+            raise CliError("INVALID_WORK_DIR", f"临时工作目录不能位于原工程目录内：{wd}")
+        wd.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="preflight-", dir=wd))
     try:
         dst = tmp / src.name
-        shutil.copytree(src, dst)
+        shutil.copytree(src, dst, symlinks=True)
         yield dst / project_file.name
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -208,16 +245,18 @@ def live_board(project_file, pcb_uuid: str, cli: LcedaCli, run_drc: bool = True,
     """用官方命令行读取一块 PCB（在副本上），返回实机图元 id 与官方 DRC 结果。"""
     project_file = Path(project_file).resolve()
     before = tree_sha256(project_file.parent)
-    with _copied_project(project_file, work_dir) as copy_file:
-        if copy_file.resolve() == project_file:
-            raise CliError("NOT_A_COPY", "内部错误：试图打开原工程")
-        sid = cli.open_headless(copy_file)
-        try:
-            v = cli.invoke(sid, LIVE_JS, {"pcb": pcb_uuid, "drc": run_drc}) or {}
-        finally:
-            cli.close_own(sid)
-    if tree_sha256(project_file.parent) != before:
-        raise CliError("ORIGINAL_CHANGED", "原工程文件在读取期间发生变化")
+    try:
+        with _copied_project(project_file, work_dir) as copy_file:
+            if copy_file.resolve() == project_file:
+                raise CliError("NOT_A_COPY", "内部错误：试图打开原工程")
+            sid = cli.open_headless(copy_file)
+            try:
+                v = cli.invoke(sid, LIVE_JS, {"pcb": pcb_uuid, "drc": run_drc}) or {}
+            finally:
+                cli.close_own(sid)
+    finally:
+        if tree_sha256(project_file.parent) != before:
+            raise CliError("ORIGINAL_CHANGED", "原工程文件在读取期间发生变化")
     return LiveResult(
         components=v.get("components") or [], tracks=v.get("tracks") or [],
         vias=v.get("vias") or [], pours=v.get("pours") or [], nets=v.get("nets") or [],
