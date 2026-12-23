@@ -1,0 +1,2268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LCEDA Preflight Agent｜投产前独立审核 · 免打板物理仿真 · 多模型与独立回顾性验证看板</title>
+<style>
+:root {
+  --bg: #070b14;
+  --bg-grid: rgba(34, 211, 238, 0.045);
+  --surface: #0e1525;
+  --surface-2: #131d33;
+  --surface-3: #192642;
+  --border: #233454;
+  --border-hi: #34507e;
+  --text: #eef4ff;
+  --muted: #93a6c8;
+  --dim: #64789c;
+  --emerald: #10b981;
+  --emerald-soft: rgba(16, 185, 129, 0.14);
+  --cyan: #22d3ee;
+  --cyan-soft: rgba(34, 211, 238, 0.14);
+  --gold: #f59e0b;
+  --gold-soft: rgba(245, 158, 11, 0.15);
+  --crimson: #f43f5e;
+  --crimson-soft: rgba(244, 63, 94, 0.15);
+  --violet: #a78bfa;
+  --violet-soft: rgba(167, 139, 250, 0.15);
+  --mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --sans: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --radius: 14px;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(to right, var(--bg-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--bg-grid) 1px, transparent 1px),
+    radial-gradient(circle at 15% 0%, rgba(16, 185, 129, 0.08), transparent 42%),
+    radial-gradient(circle at 88% 12%, rgba(34, 211, 238, 0.08), transparent 38%);
+  background-size: 32px 32px, 32px 32px, 100% 100%, 100% 100%;
+  color: var(--text);
+  font-family: var(--sans);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wrap {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+}
+
+/* Hero */
+.hero {
+  background: linear-gradient(145deg, rgba(16, 24, 42, 0.96), rgba(10, 15, 28, 0.98));
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 26px 28px 22px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+  position: relative;
+  overflow: hidden;
+}
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--emerald), var(--cyan), var(--gold));
+}
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.badge {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hi);
+  background: rgba(19, 29, 51, 0.9);
+  color: var(--cyan);
+  letter-spacing: 0.2px;
+}
+.badge.green { color: var(--emerald); border-color: rgba(16, 185, 129, 0.45); background: var(--emerald-soft); }
+.badge.gold { color: var(--gold); border-color: rgba(245, 158, 11, 0.45); background: var(--gold-soft); }
+
+h1 {
+  margin: 0 0 8px;
+  font-size: clamp(22px, 2.8vw, 31px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.subtitle {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 14.5px;
+  max-width: 960px;
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.kpi {
+  background: rgba(15, 23, 40, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 13px 15px;
+}
+.kpi-label {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.kpi-val {
+  font-family: var(--mono);
+  font-size: 21px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-sub {
+  font-size: 12px;
+  color: var(--dim);
+  margin-top: 3px;
+}
+.c-green { color: var(--emerald); }
+.c-cyan { color: var(--cyan); }
+.c-gold { color: var(--gold); }
+.c-red { color: var(--crimson); }
+.c-violet { color: var(--violet); }
+
+/* Tabs */
+.tabbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 22px 0 18px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.tab-btn {
+  flex: 1 1 260px;
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 12px 16px;
+  border-radius: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.18s ease;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tab-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.03); }
+.tab-btn.active {
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.14), rgba(16, 185, 129, 0.12));
+  border-color: rgba(34, 211, 238, 0.45);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.12);
+}
+.tab-num {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--cyan);
+}
+.tab-panel { display: none; animation: fadeIn 0.22s ease; }
+.tab-panel.active { display: block; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Cards & Grid */
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1.12fr 0.88fr;
+  gap: 16px;
+}
+.grid-equal {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+@media (max-width: 980px) {
+  .grid-2, .grid-equal { grid-template-columns: 1fr; }
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(35, 52, 84, 0.75);
+}
+.card-title {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+}
+.card-desc {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Controls */
+.pill-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pill {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.pill:hover { border-color: var(--border-hi); color: var(--text); }
+.pill.active {
+  background: var(--cyan-soft);
+  border-color: var(--cyan);
+  color: var(--text);
+}
+.pill.danger.active {
+  background: var(--crimson-soft);
+  border-color: var(--crimson);
+  color: #ffe4e8;
+}
+.pill.safe.active {
+  background: var(--emerald-soft);
+  border-color: var(--emerald);
+  color: #dcfce7;
+}
+
+/* PCB Viewport */
+.pcb-stage {
+  background: #060a12;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  position: relative;
+}
+.pcb-stage svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.sha-bar {
+  margin-top: 12px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 10px;
+  padding: 10px 13px;
+  font-family: var(--mono);
+  font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.sha-tag {
+  background: var(--emerald);
+  color: #032116;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+/* Tables */
+.table-wrap { overflow-x: auto; }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+th, td {
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid rgba(35, 52, 84, 0.65);
+}
+th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 12px;
+  background: rgba(19, 29, 51, 0.7);
+}
+tr.click-row { cursor: pointer; transition: background 0.14s ease; }
+tr.click-row:hover { background: rgba(34, 211, 238, 0.08); }
+tr.click-row.selected { background: rgba(34, 211, 238, 0.15); }
+.sev {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.sev.err { background: var(--crimson-soft); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.45); }
+.sev.risk { background: var(--gold-soft); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.45); }
+.sev.sug { background: var(--cyan-soft); color: #a5f3fc; border: 1px solid rgba(34, 211, 238, 0.4); }
+.sev.ok { background: var(--emerald-soft); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45); }
+.code {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 6px;
+  border-radius: 5px;
+  color: #e2e8f0;
+}
+
+.detail-box {
+  margin-top: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-hi);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+/* Bars & Meters */
+.bar-track {
+  height: 11px;
+  border-radius: 999px;
+  background: #162138;
+  overflow: hidden;
+  border: 1px solid rgba(52, 80, 126, 0.5);
+}
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+/* Oscilloscope Canvas */
+.scope-wrap {
+  background: #050911;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  position: relative;
+}
+canvas.scope {
+  width: 100%;
+  height: 290px;
+  display: block;
+  cursor: crosshair;
+}
+.scope-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 10px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--muted);
+  padding: 8px 12px;
+  background: rgba(19, 29, 51, 0.7);
+  border-radius: 8px;
+}
+
+/* Stat cards */
+.mini-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.mini-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.mini-card .k { font-size: 11.5px; color: var(--muted); }
+.mini-card .v { font-family: var(--mono); font-size: 17px; font-weight: 700; margin-top: 2px; }
+.mini-card .d { font-size: 11.5px; color: var(--dim); margin-top: 2px; }
+
+.callout {
+  border-left: 3px solid var(--emerald);
+  background: rgba(16, 185, 129, 0.08);
+  padding: 11px 14px;
+  border-radius: 0 10px 10px 0;
+  font-size: 13px;
+  color: #d8f5ea;
+  margin-top: 12px;
+}
+.callout.warn {
+  border-left-color: var(--gold);
+  background: rgba(245, 158, 11, 0.09);
+  color: #fef3c7;
+}
+.guide-strip {
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.12), rgba(16, 185, 129, 0.08));
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+  color: #e6f6ff;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.guide-strip strong { color: var(--cyan); }
+.sim-banner {
+  background: rgba(245, 158, 11, 0.13);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.vendor-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.vendor-card:hover { border-color: var(--border-hi); transform: translateY(-1px); }
+.vendor-card.active {
+  border-color: var(--emerald);
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.35);
+}
+.case-chips {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-top: 10px;
+}
+.chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  text-align: center;
+  padding: 4px 2px;
+  border-radius: 6px;
+  background: var(--emerald-soft);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+footer {
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--dim);
+  font-size: 12.5px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Online Showcase Top Bar */
+.top-nav-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(14, 21, 37, 0.92);
+  border: 1px solid var(--border-hi);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.top-nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.nav-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 7px 13px;
+  border-radius: 9px;
+  border: 1px solid var(--border-hi);
+  background: var(--surface-2);
+  color: var(--text);
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.nav-cta:hover { transform: translateY(-1px); border-color: var(--cyan); }
+.nav-cta.github {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(34, 211, 238, 0.18));
+  border-color: rgba(16, 185, 129, 0.65);
+  color: #ecfdf5;
+}
+.nav-cta.vid1 {
+  background: rgba(34, 211, 238, 0.13);
+  border-color: rgba(34, 211, 238, 0.55);
+  color: #e0f9ff;
+}
+.nav-cta.vid2 {
+  background: rgba(244, 63, 94, 0.15);
+  border-color: rgba(244, 63, 94, 0.55);
+  color: #ffe4e8;
+}
+.top-nav-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+.top-nav-note strong { color: var(--gold); }
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top-nav-bar" role="navigation" aria-label="项目主页与实机视频导航">
+    <div class="top-nav-links">
+      <a class="nav-cta github" href="https://github.com/Fpj5085/lceda-preflight-agent" target="_blank" rel="noopener noreferrer">⭐ GitHub 仓库 · 点 Star 追更</a>
+      <a class="nav-cta vid1" href="https://v.douyin.com/kmUbuv90MiI/" target="_blank" rel="noopener noreferrer">🎬 视频① AI体检台</a>
+      <a class="nav-cta vid2" href="https://v.douyin.com/dOjBB7XkWz0/" target="_blank" rel="noopener noreferrer">🎬 视频② 4层FOC闭环</a>
+    </div>
+    <div class="top-nav-note">
+      <strong>在线交互预览说明</strong>：本页面为项目交互演示与独立回顾性验证看板在线预览（Apache-2.0 开源；核心纯标准库模块正按周开源合入 <span class="code">main</span> 分支）。
+    </div>
+  </div>
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge">#嘉立创EDA AI生态热身赛 · AI Agent 赛道</span>
+      <span class="badge green">100% Python 3.10+ 标准库零依赖</span>
+      <span class="badge gold">单文件离线交互看板 · 零外部 CDN</span>
+    </div>
+    <h1>LCEDA Preflight Agent｜投产前独立审核与免打板物理仿真看板</h1>
+    <p class="subtitle">
+      独立于画板过程的 PCB 投产前质检 Agent：覆盖电气连通/铺铜短路/图板网表/器件语义/双端自短接（<span class="code">E1–E9</span>）与嘉立创制造贴片工艺/铜字冲突/晶振禁布区（<span class="code">D1–D9</span>），
+      严守原工程只读铁律，仅在独立副本完成修复复审清零，并附 20 块第三方原生工程独立回顾性验证区间、四厂商大模型实测、45 例受控召回基准与免打板离线物理场仿真演示。
+    </p>
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">副本闭环清零 &amp; 原工程只读锁死</div>
+        <div class="kpi-val c-green">13→0 · 8→0</div>
+        <div class="kpi-sub">电气/工艺故障全清零 · SHA-256 零字节改动</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">A7 四家大模型厂商（5 模型）实测</div>
+        <div class="kpi-val c-cyan">20 / 20 (100%)</div>
+        <div class="kpi-sub">Gemini · GLM-5.4 · DeepSeek · GPT-6 / 6.3-Astra</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">A8 公开 preflight 20 板回顾性验证</div>
+        <div class="kpi-val c-gold">20/20 完成</div>
+        <div class="kpi-sub">零调参 · D6 光绘 52/52=100% 露孔 · 风险 42.9%</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">免打板离线物理场 &amp; SPICE 演示</div>
+        <div class="kpi-val c-violet">-64.4% ΔV</div>
+        <div class="kpi-sub">80.7→28.7 mV · 浪涌 -60.8% · 非实物实测</div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabbar" role="tablist" aria-label="核心实证看板导航">
+    <button class="tab-btn active" role="tab" aria-selected="true" data-tab="tab1">
+      <span class="tab-num">TAB 01</span>
+      <span>真板故障定位与副本闭环修复对比</span>
+    </button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab2">
+      <span class="tab-num">TAB 02</span>
+      <span>免打板“虚拟通电”物理仿真对决</span>
+    </button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab3">
+      <span class="tab-num">TAB 03</span>
+      <span>四厂商实测（A7）与公开仓 20 板独立回顾性验证（A8）</span>
+    </button>
+  </nav>
+
+  <!-- ==================== TAB 1 ==================== -->
+  <section id="tab1" class="tab-panel active" role="tabpanel">
+    <div class="guide-strip">
+      <div><strong>一句话看懂这页在干嘛：</strong>把过孔直接打在贴片焊盘里，回流焊时锡膏会顺着洞漏光导致零件立碑虚焊；网络名多敲一个下划线，传统 DRC 直接放行、打板回来两半电源完全不通。下面交互展示 AI 如何只读定位问题、<strong>只在独立副本修清零、原工程 1 字节都不碰</strong>。</div>
+      <span class="sev ok">原工程 SHA-256 零改动证明</span>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">交互式工程案例与副本闭环修复对比（50.80 × 30.48 mm 毫米坐标系）</h2>
+          <p class="card-desc">切换示例板与「初审原工程 / 副本修复复审」视图；点击右侧问题行可在左图实时高亮定位坐标并查看修复动作。</p>
+        </div>
+        <div class="pill-group" id="board-selector">
+          <button class="pill active" data-board="elec">02 电气与语义故障板 (13→0)</button>
+          <button class="pill" data-board="proc">03 嘉立创工艺故障板 (8→0)</button>
+          <button class="pill" data-board="buck">04 24V→5V 电源实战板 (6→0 必改/风险)</button>
+          <button class="pill" data-board="aicop">05 AI 翻车实战板 (铜字/自短接/晶振)</button>
+          <button class="pill" data-board="kicad">04 KiCad 交叉核对板 (9 项)</button>
+        </div>
+      </div>
+
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;">
+        <div class="pill-group" id="state-selector">
+          <button class="pill danger active" data-state="before">初审原工程（故障暴露）</button>
+          <button class="pill safe" data-state="after">副本修复复审（必改 0 · 风险 0）</button>
+        </div>
+        <div id="state-counters" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+      </div>
+
+      <div id="finding-filter-bar" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:14px; padding:8px 12px; border-radius:10px; background:rgba(15,24,41,0.72); border:1px solid var(--border);">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+          <span style="font-size:12px; color:var(--dim); font-weight:700;">交互筛选：</span>
+          <div class="pill-group" id="sev-filter">
+            <button class="pill active" data-sev="ALL" style="padding:4px 10px; font-size:12px;">全部级别</button>
+            <button class="pill" data-sev="err" style="padding:4px 10px; font-size:12px;">必改</button>
+            <button class="pill" data-sev="risk" style="padding:4px 10px; font-size:12px;">风险</button>
+            <button class="pill" data-sev="sug" style="padding:4px 10px; font-size:12px;">建议</button>
+          </div>
+          <div class="pill-group" id="rule-group-filter">
+            <button class="pill active" data-rgrp="ALL" style="padding:4px 10px; font-size:12px;">全部规则</button>
+            <button class="pill" data-rgrp="E" style="padding:4px 10px; font-size:12px;">电气 E1–E9</button>
+            <button class="pill" data-rgrp="D" style="padding:4px 10px; font-size:12px;">工艺 D1–D9</button>
+          </div>
+        </div>
+        <span id="filter-match-badge" class="sev sug" style="font-family:var(--mono);">显示全部</span>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="pcb-stage">
+            <svg id="pcb-svg" viewBox="0 0 560 356" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="交互式 PCB 毫米定位视图"></svg>
+          </div>
+          <div class="sha-bar" id="sha-bar"></div>
+        </div>
+
+        <div>
+          <div class="table-wrap" style="max-height:332px; overflow-y:auto; border:1px solid var(--border); border-radius:10px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>级别</th>
+                  <th>规则</th>
+                  <th>位号 / 网络</th>
+                  <th>坐标 (mm)</th>
+                  <th>状态</th>
+                </tr>
+              </thead>
+              <tbody id="findings-tbody"></tbody>
+            </table>
+          </div>
+          <div class="detail-box" id="finding-detail"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI 画板真实翻车 → 自动体检抓虫 → 修复前后对比可视化检视卡片 -->
+    <div class="card" id="ai-disaster-inspector" style="margin-top:16px;">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">AI 画板真实翻车 → 自动体检抓虫 → 修复前后对比（3 秒看懂工具价值）</h2>
+          <p class="card-desc">复盘大模型自动画板最容易踩坑、传统几何 DRC 往往漏判或雪崩的两类真实故障：<strong>铜层误放文字挖空铺铜（<span class="code">D8</span>）</strong>与<strong>3A 大电流细线瓶颈 / 自短接 / 晶振穿线（<span class="code">D3 / E9 / D9</span>）</strong>。</p>
+        </div>
+        <div class="pill-group" id="disaster-scenario-selector">
+          <button class="pill active" data-sc="copper_text">场景 A｜铜层文字挖空铺铜 (D8: 60→0)</button>
+          <button class="pill" data-sc="power_xtal">场景 B｜大电流细线瓶颈 + 晶振穿线 (D3/D9/E9)</button>
+        </div>
+      </div>
+      <div id="disaster-stage"></div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2 ==================== -->
+  <section id="tab2" class="tab-panel" role="tabpanel">
+    <div class="guide-strip">
+      <div><strong>一句话看懂这页在干嘛：</strong>传统规则只查铜皮间距，看不出 3A 电机大电流会不会把细线烧热、Type-C 热插拔会不会冲坏芯片、1117 稳压器会不会自己高频抖动。免打板“虚拟通电”在下单前用物理方程提前算出热点、示波器波形与 USB 差分叠层，避免白打一版板子。</div>
+      <span class="sim-banner">[离线数值物理场与 SPICE 宏模型仿真演示 · 非实物上电实测]</span>
+    </div>
+    <!-- 2A: 3D IR-Drop -->
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">① 四层三相电机驱动板 3.0 A 直流压降场与并联过孔真实分流（3D FVM 偏微分方程）</h2>
+          <p class="card-desc">基于实产 4 层 Gerber（JLC7628 1oz 外层 / 0.5oz 内层，24.0 V 源端 → 3.0 A 电机端子），定量揭示 Rev.A 瓶颈线与 Rev.B 平行母线压降及逐孔真实分流。</p>
+        </div>
+        <div class="pill-group" id="phase-selector">
+          <button class="pill active" data-phase="V">V 相（重点：-64.4% ΔV）</button>
+          <button class="pill" data-phase="U">U 相（-18.5% ΔV）</button>
+          <button class="pill" data-phase="W">W 相（抓出 Rev.C 优化空间）</button>
+        </div>
+      </div>
+
+      <div class="grid-equal">
+        <div>
+          <div id="irdrop-compare"></div>
+          <div class="callout" id="irdrop-insight"></div>
+        </div>
+        <div>
+          <div id="via-sharing-title" style="font-size:13px; font-weight:700; margin-bottom:8px; color:var(--cyan);">
+            金属化过孔圆筒壁三维串联电导 — 截面净注入电流守恒 ΣI_z = 3000.0 mA（0.30 mm 过孔安全线 1500 mA）
+          </div>
+          <div id="via-sharing-box"></div>
+          <div class="mini-grid" style="margin-top:14px;">
+            <div class="mini-card">
+              <div class="k">双面板 5V/2.5A 主干改版</div>
+              <div class="v c-green">19.1 → 7.2 mV</div>
+              <div class="d">压降 -62.4% · 完整 5V+GND 仅 9.99 mV</div>
+            </div>
+            <div class="mini-card">
+              <div class="k">4 层 5A 开尔文分流误差</div>
+              <div class="v c-cyan">&lt; 0.0001 mV</div>
+              <div class="d">占 50 mV 满量程 &lt; 0.01%（免疫铜皮压降）</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2B: Ngspice Oscilloscope -->
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">② 原生 Ngspice-46 双通道交互示波器对比（悬停移动十字游标实时读数）</h2>
+          <p class="card-desc">复现 Rev.A 原始设计隐患 vs Rev.B2 定型版在 USB-C 20 V 热插拔、3.3 V LDO 阶跃负载与 5 V 反馈寄生压降下的真实波形表现。</p>
+        </div>
+        <div class="pill-group" id="scope-selector">
+          <button class="pill active" data-scope="inrush">USB-C 20V 热插拔浪涌 (76.6→30.0 A)</button>
+          <button class="pill" data-scope="ldo">1117 LDO 阶跃振荡 (PM 8.1°→66.2°)</button>
+          <button class="pill" data-scope="fb">5V 反馈寄生压降 (52× 稳态精度)</button>
+        </div>
+      </div>
+
+      <div class="scope-wrap">
+        <canvas id="scope-canvas" class="scope" width="1180" height="300"></canvas>
+        <div class="scope-readout" id="scope-readout">移动鼠标至示波器波形区即可查看逐点时间与双通道精确读数</div>
+      </div>
+      <div class="mini-grid" id="scope-kpis"></div>
+    </div>
+
+    <!-- 2C: 2D Electrostatic Differential Impedance -->
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">③ 四层板 USB D+/D- 2D 静电场特征阻抗求解：嘉立创 JLC3313 vs JLC7628 叠层选型</h2>
+          <p class="card-desc">直接从四层实板提取顶层紧耦合段（w = 0.20 mm, s = 0.30 mm）与 MCU 段（s = 0.60 mm），含真实绿油阻焊（εr = 3.8）拉普拉斯变分求解。</p>
+        </div>
+        <div class="pill-group" id="stackup-selector">
+          <button class="pill safe active" data-stack="jlc3313_tight">JLC3313 入口段 (82.77 Ω PASS)</button>
+          <button class="pill safe" data-stack="jlc3313_mcu">JLC3313 MCU 段 (86.80 Ω PASS)</button>
+          <button class="pill danger" data-stack="jlc7628_tight">JLC7628 厚板 (110.52 Ω OUT)</button>
+        </div>
+      </div>
+
+      <div class="grid-equal">
+        <div class="pcb-stage">
+          <svg id="imp-svg" viewBox="0 0 560 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="2D 差分微带线截面与阻焊电场分布示意"></svg>
+        </div>
+        <div>
+          <div id="imp-gauge"></div>
+          <div class="mini-grid" id="imp-metrics"></div>
+          <div class="callout" id="imp-callout"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3 ==================== -->
+  <section id="tab3" class="tab-panel" role="tabpanel">
+    <div class="guide-strip">
+      <div><strong>一句话看懂这页在干嘛：</strong>上半部分证明换 4 家不同大模型厂商（5 个模型，含 GPT-6.3-Astra）都能 100% 复现审核闭环；下半部分把<strong>公开纯标准库初版 preflight 零调参直接扔进 20 块陌生网友开源真板</strong>里实测——实打实抓出 52 处 100% 光绘露孔的“假盖油”盘中孔（勾了盖油在真实阻焊里其实全是 0% 盖油！）、STM32 电源脚悬空和 1117 振荡，同时也坦诚公开初版解析器的 5 大误报根因，绝不拿私有原型成绩冒充开源版。</div>
+      <span class="sim-banner">[公开参赛实现独立回顾性验证 · 零针对性调参]</span>
+    </div>
+    <!-- 3A: A7 -->
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">A7｜四家模型厂商（5 模型）× 四标准案例实测复现矩阵（20 / 20 全绿通过）</h2>
+          <p class="card-desc">锁定同一审核引擎与 Skill 内容指纹 <span class="code">c6fc7e18ea72e7c3...</span>，单线程串行执行只读初审 → 结构化决策 → 副本闭环复审，点击任意模型查看逐案例耗时与脱敏响应 ID。</p>
+        </div>
+        <span class="sev ok">4 厂商 · 5 模型 = 20/20 PASS</span>
+      </div>
+
+      <div class="matrix-grid" id="vendor-cards"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>案例编号</th>
+              <th>预期闭环 / 诊断任务</th>
+              <th>初审 → 复审</th>
+              <th>7 项硬指标</th>
+              <th>原工程 SHA-256</th>
+              <th>耗时 (s)</th>
+              <th>总 Token（含推理）</th>
+              <th>脱敏响应 ID</th>
+            </tr>
+          </thead>
+          <tbody id="vendor-detail-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 3B: A8 -->
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">A8｜公开参赛实现 `preflight` v0.1.0 独立回顾性零调参验证（20 块第三方纯原生板）</h2>
+          <p class="card-desc">严格仅汇报本公开纯标准库实现独立实测数据（20/20 零崩溃完成，中位耗时 5.63 s）：分层抽取 69 条由 Google Gemini 隔离直查原文件 × DeepSeek 独立双盲核验，并以 18 板实产导出 Gerber 执行严格 1:1 实体钻孔 × .GTS/.GBS 阻焊多边形核验。</p>
+        </div>
+        <span class="sev risk">回顾性验证 · 零调参透明披露</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="pcb-stage">
+          <div style="font-size:13px; font-weight:700; margin-bottom:8px; color:var(--cyan);">
+            公开 `preflight` v0.1.0 精确率与实产 Gerber D6 确认率森林图（95% Wilson / 聚类 Boot B=10,000）
+          </div>
+          <svg id="forest-svg" viewBox="0 0 680 335" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="公开仓 20 板独立回顾性验证森林图"></svg>
+        </div>
+
+        <div>
+          <div style="font-size:13px; font-weight:700; margin-bottom:8px; color:var(--gold);">
+            公开 `preflight` 20 板零调参实测亮点 vs 诚实暴露的 5 大初版误报根因
+          </div>
+          <div id="rounds-bars"></div>
+          <div class="callout warn" style="margin-top:14px;">
+            <strong>公开仓 `D6` × 18 板实产 Gerber 严格 1:1 实体钻孔与 .GTS/.GBS 阻焊多边形核验（为何“勾了盖油”还是 0% 假盖油？）：</strong><br>
+            ① 公开 <span class="code">D6 必改</span>（常规贴片盘中孔，最大实体匹配残差 0.00069 mm、0 歧义）：<strong>52 / 52 (100.0%)</strong> 钻孔中心直落目标侧导出 .GTS/.GBS 阻焊开窗（重叠面积 65.7%–100.0%）；背对焊盘另一侧 <strong>52/52 (100%)</strong> 导出光绘理论盖油证实设计确为默认盖油，而目标焊盘侧导出光绘阻焊层理论盖油率为 <strong>0 / 52 (0.0%)</strong>（属导出光绘理论开窗几何核验，不等同于板厂 CAM 后处理或实物切片）；<br>
+            ② 公开 <span class="code">D6 风险</span>（边缘侵入，47 孔）：<strong>47 / 47 (100.0%)</strong> 实体钻孔盘均与目标侧 .GTS/.GBS 阻焊开窗相交（5 处中心落入 + 42 处钻孔边实测侵入 0.051–0.127 mm，0 处被绿油完整覆盖）；<br>
+            ③ 公开 <span class="code">D6 风险</span>（细间距阻焊桥，16 对）：<strong>16 / 16</strong> 在 .GTS 中实测桥宽 <strong>0.0784–0.0786 mm</strong>，全部严格 &lt; 0.080 mm（与设计侧偏差 ≤ 0.0004 mm；同时诚实披露其位于 [0.077, 0.080) mm 的 0.003 mm 制造容差边缘带内）。
+          </div>
+        </div>
+      </div>
+
+      <div class="table-wrap" style="margin-top:14px;">
+        <table>
+          <thead>
+            <tr>
+              <th>公开 `preflight` v0.1.0 独立指标</th>
+              <th>总体 N</th>
+              <th>抽样 n</th>
+              <th>TP / 已判</th>
+              <th>UNSURE</th>
+              <th>样本精确率</th>
+              <th>95% Wilson CI</th>
+              <th>条件 IPW Hájek（已判）</th>
+              <th>条件 IPW Boot 95% CI</th>
+              <th>加权 UNSURE 极端界</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>风险（RISK，含 D2/D4/D6/E1/E7/E8）</strong></td>
+              <td>728</td><td>35</td><td>9 / 21</td><td>14</td>
+              <td class="c-cyan"><strong>42.86%</strong></td><td>[24.47%, 63.45%]</td>
+              <td class="c-cyan"><strong>29.40%</strong></td><td>[4.20%, 72.74%]</td>
+              <td><strong>[10.08%, 75.80%]</strong></td>
+            </tr>
+            <tr>
+              <td><strong>必改（MUST_FIX，含 D4/D6/E5/E6/E7）</strong></td>
+              <td>571</td><td>34</td><td>4 / 23</td><td>11</td>
+              <td class="c-gold"><strong>17.39%</strong></td><td>[6.98%, 37.14%]</td>
+              <td class="c-gold"><strong>6.79%</strong></td><td>[0.27%, 26.50%]</td>
+              <td><strong>[5.66%, 22.38%]</strong></td>
+            </tr>
+            <tr>
+              <td>↳ 其中 <strong>D6 必改（常规贴片盘中孔，0 几何误报）</strong></td>
+              <td>52</td><td>8</td><td>2 / 6</td><td>2</td>
+              <td class="c-green"><strong>33.33%</strong></td><td>[9.68%, 70.00%]</td>
+              <td class="c-green"><strong>52.63%</strong></td><td colspan="2">18 板 Gerber 1:1 实测 <strong>52/52 (100%)</strong> 中心露孔 · 盖油 0%</td>
+            </tr>
+            <tr>
+              <td>↳ 其中 <strong>E7 必改（占必改 64.8%，主要误报源）</strong></td>
+              <td>370</td><td>10</td><td>1 / 7</td><td>3</td>
+              <td class="c-red">14.29%</td><td>[2.57%, 51.31%]</td>
+              <td class="c-red">1.46%</td><td colspan="2">多 PCB 工程未绑定单板原理图（v0.2 靶点）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout" style="margin-top:12px;">
+        <strong>系统边界与统计口径声明：</strong>以上全部精确率均直接测自本公开纯标准库实现 <span class="code">preflight v0.1.0</span>（零针对性调参，完整数据与 69 条可重算明细见 <span class="code">benchmarks/logs/public_retrospective_20boards.json</span>），不引用任何外部系统或内部原型数字；条件 IPW Hájek 与整板聚类 Bootstrap（B=10,000，跨全部 20 块完成板）均在已判定（非 UNSURE）子集上计算，全样本不确定性请同步参考右列「加权 UNSURE 极端界」。
+      </div>
+
+      <!-- 3C: v0.2.0 Seen-Corpus Engineering Regression Evolution (strictly separated from v0.1.0 baseline) -->
+      <div style="margin-top:16px; padding-top:14px; border-top:1px dashed var(--border-hi);">
+        <div class="card-head" style="margin-bottom:10px; padding-bottom:8px;">
+          <div>
+            <h3 class="card-title" style="font-size:15px;">工程演进｜<span class="code">preflight v0.2.0</span> 五大原生误报根因靶向治理对照（同 20 板已见集回归）</h3>
+            <p class="card-desc">严格区分口径：本栏为基于 v0.1.0 已披露 5 大解析/几何根因完成修复后的<strong>已见集工程回归对照（非独立新测试集）</strong>，用于验证 Bug 清零与对 v0.1.0 已确认 13 条 TP-defect 样本的留存（不代表新板未知总体召回率），独立基线仍永久以上方 v0.1.0 为准（详报见 <span class="code">docs/v02_native_precision_engineering.md</span>）。</p>
+          </div>
+          <span class="sev ok">v0.2.0 已见集回归 · 已知 TP 13/13 留存</span>
+        </div>
+        <div class="kpi-grid" style="margin-bottom:12px;">
+          <div class="kpi">
+            <div class="kpi-label">总「必改」误报噪音收口</div>
+            <div class="kpi-val c-green">571 → 185</div>
+            <div class="kpi-sub">-67.60%（E6 33→0 · E5 114→16 · E7 370→123）</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">v0.1.0 已确认 TP 样本留存</div>
+            <div class="kpi-val c-cyan">13 / 13</div>
+            <div class="kpi-sub">100.0% 已知样本留存（非新板总体召回率）</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">已确认解析/规则 Bug 消除</div>
+            <div class="kpi-val c-green">22 / 22</div>
+            <div class="kpi-sub">100.0% 清零（必改 13/13 + 风险 9/9）</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">全仓纯标准库自动化测试</div>
+            <div class="kpi-val c-violet">113 / 113</div>
+            <div class="kpi-sub">含 v0.2.0 对抗反例与 v0.1.0 冻结指纹防篡改</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3D: Frozen v0.2.0 Disjoint Unseen 20-Board Holdout + 36-Case Recall Matrix + v0.2.1 Speedup -->
+      <div style="margin-top:18px; padding-top:16px; border-top:1px dashed var(--border-hi);">
+        <div class="card-head" style="margin-bottom:12px; padding-bottom:10px;">
+          <div>
+            <h3 class="card-title" style="font-size:15.5px;">独立未见 20 板留出验证（冻结 <span class="code">v0.2.0</span>）&amp; 36 例受控召回率矩阵（<span class="code">v0.2.0 → v0.2.1</span>）</h3>
+            <p class="card-desc">在 20 块与 <span class="code">B01..B20</span> 零交集（<span class="code">.epcb2</span> 哈希零重叠）的第三方纯原生工程（<span class="code">U01..U20</span>）上零调参冻结验证 <span class="code">v0.2.0</span>，并以 12 核心规则 × 3 梯队（36 例）量化已知漏报闭合与 <span class="code">v0.2.1</span> 纯标准库空间索引提速（详报见 <span class="code">docs/v021_unseen_and_recall.md</span>）。</p>
+          </div>
+          <span class="sev ok">未见留出零调参 · 36 例召回 100%</span>
+        </div>
+
+        <div class="kpi-grid" style="margin-bottom:14px;">
+          <div class="kpi">
+            <div class="kpi-label">冻结 v0.2.0 未见集「必改」精确率</div>
+            <div class="kpi-val c-green">46.67% · IPW 69.46%</div>
+            <div class="kpi-sub">加权 UNSURE 界 [51.82%, 77.21%] · Wilson [24.8%, 69.9%] · 较 v0.1.0 跃升</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">冻结 v0.2.0 未见集「风险」精确率</div>
+            <div class="kpi-val c-cyan">60.87% · IPW 7.45%</div>
+            <div class="kpi-sub">加权 UNSURE 界 [3.89%, 51.61%]（U04 185 线权重拉低）· 0 规则 Bug · Gerber D6 16/16 露孔</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">36 例受控故障注入召回率（Recall）</div>
+            <div class="kpi-val c-green">29 / 36 → 36 / 36</div>
+            <div class="kpi-sub">v0.2.0 80.56% (FN=7) → v0.2.1 100.0% (FN=0 · 负对照 0 误报)</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">v0.2.1 空间索引提速（事后回归）</div>
+            <div class="kpi-val c-violet">17/20 → 20/20 完成</div>
+            <div class="kpi-sub">U06/U18/U20 从 &gt;120s 降至 3.1–3.7s · 中位 1.04s · 151 单测全绿</div>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="margin-bottom:14px;">
+          <table>
+            <thead>
+              <tr>
+                <th>冻结版本与独立语料</th>
+                <th>完成率（120s 限时）</th>
+                <th>级别</th>
+                <th>总体 N / 抽样 n</th>
+                <th>TP / 已判</th>
+                <th>FP-rule-bug</th>
+                <th>样本精确率 (95% Wilson)</th>
+                <th>条件 IPW Hájek（加权 UNSURE 界）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>v0.2.0 冻结未见留出（U01..U20）</strong></td>
+                <td>17/20（3 板 120s 超时已披露）</td>
+                <td><span class="sev err">必改</span></td>
+                <td>413 / 23</td>
+                <td><strong>7 / 15</strong></td>
+                <td>3（v0.2.1 全清）</td>
+                <td class="c-green"><strong>46.67%</strong> [24.81%, 69.88%]</td>
+                <td class="c-green"><strong>69.46%</strong> ([51.82%, 77.21%])</td>
+              </tr>
+              <tr>
+                <td><strong>v0.2.0 冻结未见留出（U01..U20）</strong></td>
+                <td>17/20（E6 误报 = 0）</td>
+                <td><span class="sev risk">风险</span></td>
+                <td>700 / 36</td>
+                <td><strong>14 / 23</strong></td>
+                <td class="c-green"><strong>0 / 36</strong></td>
+                <td class="c-cyan"><strong>60.87%</strong> [40.79%, 77.84%]</td>
+                <td>7.45% ([3.89%, 51.61%] · 受 U04 185 条差分线权重影响)</td>
+              </tr>
+              <tr>
+                <td><strong>v0.2.1 事后回归（非新独立验证）</strong></td>
+                <td class="c-green"><strong>20/20（0 超时 · 最慢 3.71s）</strong></td>
+                <td><span class="sev ok">全量</span></td>
+                <td>同 17 板必改 413→358</td>
+                <td colspan="4">已知 TP 样本 <strong>21/21 (100%) 留存</strong> · 共识 FP-rule-bug <strong>3/3 (100%) 清零</strong> · 新解锁 U18/U20 均 0 必改</td>
+              </tr>
+              <tr>
+                <td><strong>v0.2.2 [开发期复验 / Post-Inspection Re-eval]（同 17 板同框域）</strong></td>
+                <td class="c-green"><strong>同 17 板零新增（全 20 板 20/20 · 1.40s）</strong></td>
+                <td><span class="sev err">必改</span></td>
+                <td>同 17 板 350 (+0 新增) / 留存 n=16</td>
+                <td><strong>7 / 10</strong></td>
+                <td class="c-green"><strong>0</strong>（3/3 清零）</td>
+                <td class="c-green"><strong>70.00%</strong> [39.68%, 89.22%]</td>
+                <td class="c-green"><strong>80.06%</strong> ([61.27%, 84.74%] · TP 7/7 留存)</td>
+              </tr>
+              <tr>
+                <td><strong>v0.2.2 [开发期复验 / Post-Inspection Re-eval]（同 17 板同框域）</strong></td>
+                <td class="c-green"><strong>同 17 板零新增（风险 700→215）</strong></td>
+                <td><span class="sev risk">风险</span></td>
+                <td>同 17 板 215 (+0 新增) / 留存 n=29</td>
+                <td><strong>14 / 19</strong></td>
+                <td class="c-green"><strong>0</strong></td>
+                <td class="c-cyan"><strong>73.68%</strong> [51.21%, 88.19%]</td>
+                <td class="c-cyan"><strong>18.78%</strong> ([12.59%, 45.58%] · 较 7.45% 提升 2.52×，TP 14/14 留存)</td>
+              </tr>
+              <tr>
+                <td><strong>v0.2.2 [框外敏感度]（新解锁 3 板 U06/U18/U20，π=0）</strong></td>
+                <td class="c-green"><strong>20/20（0 超时 · 最慢 4.96s）</strong></td>
+                <td><span class="sev err">必改</span> / <span class="sev risk">风险</span></td>
+                <td>框外 <strong>U06 必改 113</strong>（占 463 之 24.41%）· <strong>U20 风险 1</strong>（0.46%）</td>
+                <td colspan="4">未纳入 17 板精确率分母（原超时未入样，无人工裁定）；并入框外 [0%, 100%] 与 UNSURE 后的<strong>全 20 板极值敏感度区间</strong>：必改 <strong>[46.31%, 88.46%]</strong>（条件 IPW 框外界 [60.52%, 84.92%]），风险 <strong>[12.53%, 45.83%]</strong>（[18.70%, 19.16%]）</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout" style="margin-bottom:14px; border-color:rgba(34,211,238,0.45); background:rgba(34,211,238,0.06);">
+          <strong>[开发期复验 / Post-Inspection Re-eval] 抽样框对齐与诚信声明（<span class="code">v0.2.2</span>）：</strong>
+          以上 <span class="code">v0.2.2</span> 指标完全基于<strong>通用工程机理</strong>修复（嘉立创 4+ 层标准过孔 <span class="code">0.10 mm</span> 与 <span class="code">4 mil</span> 阻抗线宽分层、<span class="code">Short-Symbol</span> 全局网络等价类、<span class="code">SYMBOL CANVAS</span> 原点偏移、<span class="code">E7</span> 通用备用 GPIO/连接器空脚分级为建议），<strong>零单板/UUID/器件白名单</strong>；冻结版 <span class="code">v0.2.0</span> 原始未见留出成绩永久保留；上表严格拆分<strong>①同 17 板零新增同框域</strong>（<span class="code">newly_emitted_17b = 0</span>，全部 59 条冻结样本留存明细内嵌于 <span class="code">v022_post_reeval_summary.json</span> 可现场 <span class="code">verify</span> 重算）与<strong>②新解锁 3 板（U06/U18/U20，π=0）框外未判项及全 20 板极值敏感度区间</strong>，同时已见集 <span class="code">B01..B20</span> 必改由 <span class="code">571 → 185 → 151 → 112 (-80.4%)</span>、风险由 <span class="code">728 → 628 → 473</span>。
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;">
+          <div style="font-size:13.5px; font-weight:700; color:var(--cyan);">
+            45 案例受控故障注入召回率交互矩阵（15 条核心规则 × 3 档难度：冻结 v0.2.0 29/45 → v0.2.1 36/45 → v0.2.2 45/45）
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <div class="pill-group" id="recall-tier-filter">
+              <button class="pill active" data-tier="ALL">全部 45 例 (45/45)</button>
+              <button class="pill" data-tier="T1">T1 典型 (15/15)</button>
+              <button class="pill" data-tier="T2">T2 边界/旋转/底层 (15/15)</button>
+              <button class="pill safe" data-tier="T3">T3 高阶 (15/15)</button>
+            </div>
+            <div class="pill-group" id="recall-cat-filter">
+              <button class="pill active" data-cat="ALL">全部规则</button>
+              <button class="pill" data-cat="E">电气 E1–E6,E9</button>
+              <button class="pill" data-cat="D">工艺 D1–D6,D8–D9</button>
+              <button class="pill safe" data-cat="NEW_V022">v0.2.2 新增 9 例</button>
+            </div>
+          </div>
+        </div>
+        <div id="recall-matrix-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(225px, 1fr)); gap:8px;"></div>
+        <div class="callout" style="margin-top:12px;">
+          <strong>召回率边界说明：</strong>以上 45 例受控单缺陷注入基准（含既有 36 例基线 + v0.2.2 新增 <span class="code">D8</span> 铜字冲突、<span class="code">E9</span> 双端自短接、<span class="code">D9</span> 晶振禁布区共 9 例；脚本 <span class="code">benchmarks/run_recall_benchmark.py verify</span> 可一键离线重跑验签）专门用于量化已知几何/格式边界的漏报（FN）与回归闭合，同时以干净合规板与空白区板边铜字 <span class="code">Rev1.0</span> 验证 0 误报；其 100% 召回不代表第三方未知真板的总体漏报率为 0。
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>LCEDA Preflight Agent · Apache-2.0 · 离线独立审核与免打板物理仿真验证看板</span>
+    <span>诚实边界：物理场仿真与规则审核均为计算机离线数值实证，不替代板厂 CAM 终审与实物焊接上电测试。</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  /* ==================== 1. TAB NAVIGATION ==================== */
+  const tabBtns = document.querySelectorAll('.tab-btn');
+  const tabPanels = document.querySelectorAll('.tab-panel');
+  function activateTab(id) {
+    tabBtns.forEach(b => {
+      const on = b.dataset.tab === id;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    tabPanels.forEach(p => p.classList.toggle('active', p.id === id));
+    if (id === 'tab2') {
+      requestAnimationFrame(() => drawScope(null));
+    }
+  }
+  tabBtns.forEach(b => b.addEventListener('click', () => {
+    activateTab(b.dataset.tab);
+    history.replaceState(null, '', '#' + b.dataset.tab);
+  }));
+  if (location.hash && ['tab1', 'tab2', 'tab3'].includes(location.hash.slice(1))) {
+    activateTab(location.hash.slice(1));
+  }
+
+  /* ==================== 2. TAB 1: INTERACTIVE PCB CLOSED LOOP ==================== */
+  const BOARDS = {
+    elec: {
+      name: 'examples/02-electrical-faults',
+      supportsAfter: true,
+      shaOrig: '4f2b8627115eaecbc4c04025554e5025b02e13ffd71c5f5a38e570e32037d39b',
+      shaReplica: '729b86cddfee7d9a8e9b6912ca732fa24ae3c1a68e477769a2659eaacf2237e3',
+      countsBefore: { err: 9, risk: 4, sug: 0 },
+      countsAfter: { err: 0, risk: 0, sug: 0 },
+      components: [
+        { ref: 'U1', x: 10.16, y: 15.24, w: 6.2, h: 6.2, label: 'U1 MCU' },
+        { ref: 'U2', x: 12.70, y: 24.50, w: 7.4, h: 4.4, label: 'U2 AMS1117' },
+        { ref: 'C1', x: 12.70, y: 21.00, w: 3.4, h: 1.9, label: 'C1 0.1µF→22µF Tant' },
+        { ref: 'R1', x: 25.40, y: 15.24, w: 3.4, h: 1.9, label: 'R1' },
+        { ref: 'R2', x: 38.10, y: 17.78, w: 3.4, h: 1.9, label: 'R2' },
+        { ref: 'R3', x: 38.10, y: 24.13, w: 3.4, h: 1.9, label: 'R3' }
+      ],
+      findings: [
+        { id: 'e6a', sev: 'err', sevText: '必改', rule: 'E6', target: 'GND / SIG_OUT', x: 17.78, y: 13.97, msg: '顶层实心铜皮 FILL (GND) 直接压在 SIG_OUT 走线上造成同层物理短路', fix: '在副本删除跨网短路实心铜皮 fl02000000000001 并复查全网连通。' },
+        { id: 'e6b', sev: 'err', sevText: '必改', rule: 'E6', target: 'SIG_OUT / VCC_3V3 (U1)', x: 9.652, y: 13.97, msg: '顶层 SIG_OUT 与 VCC_3V3 走线及 U1 焊盘重叠短路（2 条必改）', fix: '在副本移除短路走线 l002000000000018 并按避让通道重连。' },
+        { id: 'e5', sev: 'err', sevText: '必改', rule: 'E5', target: 'R1.2 ←×→ U1.3 (SIG_TX)', x: 15.24, y: 16.51, msg: '网络 SIG_TX 两个焊盘在铜皮上断成 2 组未连通', fix: '在副本生成避让异网的 45° 倒角桥接走线连通 U1.3 ↔ R1.2。' },
+        { id: 'e4', sev: 'err', sevText: '必改', rule: 'E4', target: 'ORPHAN_CLK', x: 33.02, y: 10.16, msg: '孤立铜走线 ORPHAN_CLK 不属于任何焊盘网络', fix: '在副本以追加删除记录移除孤立走线 l002000000000019。' },
+        { id: 'e3a', sev: 'err', sevText: '必改', rule: 'E3', target: 'VCC_3V3 / vcc_3v3', x: 10.16, y: 13.97, msg: '网络名仅大小写不同，电源被静默拆成两个网络', fix: '在副本统一合并至主网络 VCC_3V3 并补全 45° 电源连接。' },
+        { id: 'e7a', sev: 'err', sevText: '必改', rule: 'E7', target: 'R2.1 / R2.2 / R3.1', x: 37.084, y: 24.13, msg: '原理图与 PCB 焊盘网表不同步（3 条必改：R2.1、R2.2、R3.1）', fix: '以 .esch2 原理图为基准同步副本 PCB PAD_NET 记录。' },
+        { id: 'e8', sev: 'risk', sevText: '风险', rule: 'E8', target: 'U2 AMS1117 / C1（E8 另覆盖 USB-C VBUS >10µF 浪涌）', x: 12.70, y: 22.098, msg: '经典 1117 输出仅挂 0.1 µF 纯陶瓷电容存在低 ESR 自激风险（同规则 E8 同步拦截 USB-C VBUS 直挂 >10.5 µF 浪涌电容，物理波形见 Tab 2）', fix: '在副本同步将原理图与 PCB 中 C1 升级为 22uF Tantalum (Case-A)；USB-C VBUS 场景降容至 ≤10 µF。' },
+        { id: 'e3b', sev: 'risk', sevText: '风险', rule: 'E3', target: 'VCC_3V3 / VCC3V3', x: 37.084, y: 24.13, msg: '网络名仅差下划线分隔符，传统 DRC 无法发现电源被拆开', fix: '在副本将 VCC3V3 归并至 VCC_3V3 并以 45° 走线连通 R3.1。' },
+        { id: 'e1e7', sev: 'risk', sevText: '风险', rule: 'E1/E7', target: 'R2.2 (SIG_FLOAT)', x: 39.116, y: 17.78, msg: '单点悬空网络 SIG_FLOAT 且原理图未标 NO_CONNECT（2 条风险）', fix: '在副本为原理图 R2.2 补标 NO_CONNECT="yes" 并清空悬空赋名。' }
+      ]
+    },
+    proc: {
+      name: 'examples/03-process-faults',
+      sizeW: 50.8, sizeH: 30.48,
+      supportsAfter: true,
+      shaOrig: '0c5687cd7d1b892dcff8909deeca1e456f2f7d74aa780396a185c03e99c59f80',
+      shaReplica: '0f420b7834343c11f53d89959fa4f355a825f1356f59b3542fd3a472b30b1974',
+      countsBefore: { err: 6, risk: 0, sug: 2 },
+      countsAfter: { err: 0, risk: 0, sug: 0 },
+      components: [
+        { ref: 'U1', x: 10.16, y: 15.24, w: 6.2, h: 6.2, label: 'U1' },
+        { ref: 'C1', x: 10.16, y: 8.89, w: 3.6, h: 2.0, label: 'C1 0805' },
+        { ref: 'R1', x: 25.40, y: 14.22, w: 3.6, h: 2.0, label: 'R1' },
+        { ref: 'R2', x: 39.37, y: 15.24, w: 3.2, h: 2.2, label: 'R2 细间距' }
+      ],
+      findings: [
+        { id: 'd6a', sev: 'err', sevText: '必改', rule: 'D6', target: 'C1.2 (GND 盘中孔)', x: 11.176, y: 8.89, msg: '0.305 mm 过孔直接打在常规 0805 贴片焊盘 C1.2 内，非塞孔工艺回流漏锡/立碑', fix: '在副本将过孔平移至焊盘外侧并补 0.254 mm 短引线，零断网零漏锡。' },
+        { id: 'd6b', sev: 'err', sevText: '必改', rule: 'D6', target: 'R2.1 / R2.2 阻焊桥', x: 39.37, y: 15.24, msg: '细间距异网贴片焊盘阻焊桥 0.000 mm (< 0.05 mm)，绿油断裂易连锡', fix: '严格追加式收敛涉事焊盘局部阻焊外扩，恢复安全绿油桥且不波及无关器件。' },
+        { id: 'd1', sev: 'err', sevText: '必改', rule: 'D1', target: 'GND 过孔', x: 30.48, y: 7.62, msg: '过孔钻孔直径 0.102 mm 小于嘉立创机械钻孔下限 0.15 mm', fix: '在副本调整为常规 0.305 mm 钻孔 / 0.610 mm 外径。' },
+        { id: 'd2', sev: 'err', sevText: '必改', rule: 'D2', target: 'GND 过孔', x: 34.29, y: 7.62, msg: '过孔单边孔环 0.051 mm 小于工艺下限 0.075 mm', fix: '在副本扩大外径至 0.610 mm，单边孔环 ≥ 0.152 mm。' },
+        { id: 'd3', sev: 'err', sevText: '必改', rule: 'D3', target: 'Bottom GND 走线', x: 30.48, y: 7.62, msg: '底层走线宽度 0.064 mm 小于极限线宽 0.09 mm', fix: '在副本加宽至 0.254 mm（10 mil）。' },
+        { id: 'd4', sev: 'err', sevText: '必改', rule: 'D4', target: 'Bottom GND 贴边线', x: 33.02, y: 0.127, msg: '底层走线距板边仅 0.000 mm（下限 0.20 mm），铣边切铜风险', fix: '在副本向板内平移至距板边 ≥ 0.30 mm。' },
+        { id: 'd5', sev: 'sug', sevText: '建议', rule: 'D5', target: 'R1.1 丝印', x: 25.40, y: 14.224, msg: '顶层丝印压在 R1.1 焊盘上影响焊接', fix: '在副本移除/避让侵入焊盘开窗区的丝印线段。' },
+        { id: 'd7', sev: 'sug', sevText: '建议', rule: 'D7', target: 'SIG_TX 90° 拐角', x: 25.40, y: 17.272, msg: '顶层 SIG_TX 自由走线存在 90.0° 直角拐角（双臂 9.40/1.02 mm）', fix: '在副本切分拐点为两段 135°（45° 斜角）倒角走线。' }
+      ]
+    },
+    buck: {
+      name: 'examples/04_buck_power_preflight',
+      sizeW: 55.88, sizeH: 35.56,
+      supportsAfter: true,
+      shaOrig: '7fb9b94a5c633cfc6afa6ea772b9bcd897d5e3fdaf854b5c1f1bb73b38f0d478',
+      shaReplica: '1f648b9a0ed8e6e39f8e1105edd42440de413a272ec32dab6331c73545437acb',
+      countsBefore: { err: 3, risk: 2, sug: 1 },
+      countsAfter: { err: 0, risk: 0, sug: 1 },
+      components: [
+        { ref: 'J1', x: 7.62, y: 17.78, w: 5.0, h: 7.2, label: 'J1 24V_IN' },
+        { ref: 'C_IN1', x: 15.75, y: 23.37, w: 3.4, h: 2.0, label: 'C_IN1 10µF' },
+        { ref: 'U1', x: 26.42, y: 17.78, w: 6.8, h: 6.8, label: 'U1 TPS54336A (EP 豁免)' },
+        { ref: 'L1', x: 37.59, y: 17.78, w: 6.4, h: 6.4, label: 'L1 15µH 4A' },
+        { ref: 'C_OUT1', x: 45.21, y: 23.37, w: 3.6, h: 2.2, label: 'C_OUT1 22µF' },
+        { ref: 'R_FB1', x: 36.07, y: 9.65, w: 3.0, h: 1.7, label: 'R_FB1 100k' },
+        { ref: 'R_FB2', x: 43.69, y: 9.65, w: 3.0, h: 1.7, label: 'R_FB2 19.1k' },
+        { ref: 'J2', x: 49.78, y: 17.78, w: 5.0, h: 7.2, label: 'J2 5V_OUT' }
+      ],
+      findings: [
+        { id: 'bk_d3a', sev: 'err', sevText: '必改', rule: 'D3', target: 'VIN_24V 功率主线', x: 14.732, y: 23.368, msg: '24V 主输入走线误画为 0.076 mm（3.0 mil < 0.09 mm 工艺下限），大电流过热与蚀刻断线高危', fix: '在副本自动加宽至合规载流线宽，消除蚀刻断线风险。' },
+        { id: 'bk_d6', sev: 'err', sevText: '必改', rule: 'D6', target: 'C_OUT1.1 (VOUT_5V 盘中孔)', x: 44.196, y: 23.368, msg: '常规 0805 输出电容焊盘内直打 0.305 mm 非塞孔过孔，回流漏锡立碑（正对照：U1.EP 底部散热大焊盘同规格过孔自动豁免 0 误报！）', fix: '在副本将过孔平移至焊盘外安全区域并补短铜线相连；U1.EP 散热孔保持原样。' },
+        { id: 'bk_d2', sev: 'err', sevText: '必改', rule: 'D2', target: 'GND 功率回流过孔', x: 46.228, y: 25.908, msg: '过孔外径 0.406 / 钻孔 0.305 mm，单边孔环仅 0.051 mm (< 0.075 mm 下限)，钻偏易破环断地', fix: '在副本扩大外径至合规孔环（≥ 0.15 mm）。' },
+        { id: 'bk_d3b', sev: 'risk', sevText: '风险', rule: 'D3', target: 'SW_NODE 开关节点', x: 29.337, y: 17.145, msg: '高频开关节点走线仅 0.102 mm（4.0 mil < 5 mil 推荐下限），压降与温升裕量偏紧', fix: '在副本自动加宽至 ≥ 0.127 mm。' },
+        { id: 'bk_e1', sev: 'risk', sevText: '风险', rule: 'E1', target: 'U1.4 (FB_SENSE 反馈悬空)', x: 23.495, y: 15.875, msg: '反馈采样脚网名 FB_SENSE 与分压网 FB_DIV 失配，形成单点悬空反馈环（上电输出失控风险）', fix: '在副本清除孤立单点赋名并保留 E2 人工复核提示，引导工程师接入 FB_DIV。' },
+        { id: 'bk_d7', sev: 'sug', sevText: '建议', rule: 'D7', target: 'FB_DIV 90° 拐角', x: 40.132, y: 8.128, msg: '反馈分压自由走线存在 90.0° 直角拐角（双臂 1.52/1.52 mm）', fix: '在副本自动倒角切分为 45° 斜角走线。' }
+      ]
+    },
+    aicop: {
+      name: 'v0.2.2 AI 画板真实翻车复现（铜字挖空 / 自短接 / 晶振穿线）',
+      sizeW: 55.88, sizeH: 35.56,
+      supportsAfter: true,
+      isCompositeShowcase: true,
+      showcaseOriginNote: '聚合展示 3 类 AI 翻车真缺陷（D8 铜字实板 60→0 · E9 自短接 · D9 晶振禁布区），非单文件工程哈希',
+      showcaseVerifyNote: '实板只读 SHA-256 见 01–04 示例工程；45 例单缺陷工程可运行 benchmarks/run_recall_benchmark.py verify 现场验证',
+      countsBefore: { err: 3, risk: 3, sug: 0 },
+      countsAfter: { err: 0, risk: 0, sug: 0 },
+      components: [
+        { ref: 'U1', x: 14.0, y: 20.0, w: 7.0, h: 7.0, label: 'U1 Buck 3A' },
+        { ref: 'C90', x: 26.5, y: 27.0, w: 3.4, h: 2.0, label: 'C90 100nF' },
+        { ref: 'Y1', x: 39.0, y: 12.0, w: 6.4, h: 4.8, label: 'Y1 16MHz 晶振' },
+        { ref: 'J_OUT', x: 48.0, y: 22.0, w: 5.0, h: 8.5, label: 'J_OUT 5V/3A' }
+      ],
+      findings: [
+        { id: 'ai_d8a', sev: 'err', sevText: '必改', rule: 'D8', target: 'Top 铜字「VIN」撞 5V 焊盘', x: 46.2, y: 23.6, msg: 'AI 误将引脚标签 STRING「VIN」画在 Top Layer 铜层，直接压盖 J_OUT 5V 焊盘（净距 0.000 mm < 0.15 mm）；正对照：右下空白板边「Rev1.0」铜字自动豁免 0 误报', fix: '清理重影并将标签迁至 Top SilkS 顶层丝印，实板验证铜字 D8 60→0、原生 DRC 137→9。' },
+        { id: 'ai_d8b', sev: 'risk', sevText: '风险', rule: 'D8', target: 'Top 铜字「5V/GND」挖空铺铜', x: 32.0, y: 21.5, msg: '多处正片铜层文字落入 5V 顶层铺铜区内，重铺铜时在电源铜皮中挖出几十个隔离空洞并拉高载流压降', fix: '全部迁离铜层至丝印层并重铺 5V 铜皮，铜皮愈合后 5V@3A 仿真压降 5.30→3.80 mV（-28.4%）。' },
+        { id: 'ai_e9', sev: 'err', sevText: '必改', rule: 'E9', target: 'C90 两端同接 GND 自短接', x: 26.5, y: 27.0, msg: '双端去耦电容 C90（100nF）1/2 脚均接入同一网络 GND，元件被短路失效但官方几何 DRC 报 0 错', fix: '将 C90.1 改接至 5V 电源网络、保留 C90.2 接 GND，恢复高频退耦功能。' },
+        { id: 'ai_d9', sev: 'risk', sevText: '风险', rule: 'D9', target: 'SPI_CLK 穿越 Y1 晶振下方', x: 39.0, y: 12.0, msg: '高频数字走线 SPI_CLK 穿越 16MHz 晶振 Y1 本体下方敏感禁布区（同区 GND 屏蔽层豁免）', fix: '沿 45° 绕行移出晶振本体外侧并保留底层完整 GND 屏蔽参考面。' },
+        { id: 'ai_d3', sev: 'err', sevText: '必改', rule: 'D3', target: '5V_OUT 3A 瓶颈细线', x: 25.0, y: 18.5, msg: '3A 功率主线误画为 0.076 mm（3.0 mil < 0.09 mm 极限），过热烧线高危', fix: '按载流要求加宽功率干线并补齐并联过孔（Tab 2 物理场压降 -64.4%）。' },
+        { id: 'ai_d9v', sev: 'risk', sevText: '风险', rule: 'D9', target: 'UART_TX 过孔打入 Y1 底部', x: 40.4, y: 11.4, msg: '异网信号过孔 UART_TX 打在晶振 Y1 本体正下方，破坏局部地回流并耦合噪声', fix: '将信号过孔平移至晶振本体外 ≥ 1.0 mm 处。' }
+      ]
+    },
+    kicad: {
+      name: 'examples/04-kicad-crosscheck',
+      supportsAfter: false,
+      shaOrig: '双格式 1:1 毫米等价板（.eprj3 + .kicad_pcb，只读交叉核对模式）',
+      shaReplica: '不改板 — 逐条对照 KiCad 10.0.7 kicad-cli pcb drc --format json',
+      countsBefore: { err: 7, risk: 1, sug: 1 },
+      countsAfter: { err: 7, risk: 1, sug: 1 },
+      components: [
+        { ref: 'U1', x: 10.16, y: 15.24, w: 6.2, h: 6.2, label: 'U1' },
+        { ref: 'C1', x: 8.64, y: 8.89, w: 3.6, h: 2.0, label: 'C1 0805' },
+        { ref: 'R1', x: 25.40, y: 16.51, w: 3.4, h: 1.9, label: 'R1' },
+        { ref: 'R2', x: 37.08, y: 20.32, w: 3.4, h: 1.9, label: 'R2' },
+        { ref: 'C2', x: 42.50, y: 20.32, w: 3.4, h: 1.9, label: 'C2' }
+      ],
+      findings: [
+        { id: 'k_e3', sev: 'risk', sevText: '独有', rule: 'E3', target: 'VCC_3V3 / VCC3V3', x: 37.084, y: 20.32, msg: '【传统 DRC 漏检】分隔符拆分网络：KiCad 默认 DRC 报 0 错，打板回来两半电源不通', fix: '本项目独有语义检测：精准定位拆开的网络对与涉及位号 C1/C2/R2/U1。' },
+        { id: 'k_d6', sev: 'err', sevText: '独有', rule: 'D6', target: 'C1.2 常规盘中孔', x: 8.636, y: 8.89, msg: '【传统 DRC 漏检】同网过孔打在 0805 贴片盘中心，KiCad 默认 DRC 0 报错但常规板回流漏锡', fix: '本项目嘉立创 DFM 特化规则：自动豁免 TP*/EPAD，精准拦截常规 SMD 盘中孔。' },
+        { id: 'k_d7', sev: 'sug', sevText: '独有', rule: 'D7', target: 'SIG_OUT 90° 拐角', x: 25.40, y: 13.208, msg: '【传统 DRC 漏检】顶层自由走线 90.0° 直角拐角', fix: '自动豁免焊盘/过孔中心正交进出与 T 型三叉，提示改为 45° 倒角。' },
+        { id: 'k_e6', sev: 'err', sevText: '一致', rule: 'E6', target: 'SIG_OUT × VCC_3V3', x: 8.636, y: 13.97, msg: '与 KiCad tracks_crossing 100% 一致：同层异网走线交叉短路', fix: '纯标准库几何引擎与 KiCad C++ 引擎定位一致。' },
+        { id: 'k_e5', sev: 'err', sevText: '一致', rule: 'E5', target: 'SIG_TX (U1.3↔R1.2)', x: 15.24, y: 16.51, msg: '与 KiCad unconnected_items 100% 一致：同网物理断网', fix: '精确对齐端点坐标 (15.24, 16.51) mm。' },
+        { id: 'k_d1', sev: 'err', sevText: '一致', rule: 'D1', target: 'GND 0.102mm 钻孔', x: 35.56, y: 15.24, msg: '与 KiCad drill_out_of_range 一致（实测 0.102 mm vs 0.1016 mm）', fix: 'D2 因孔环 0.178 mm 合规不误报，准确区分钻孔与孔环。' },
+        { id: 'k_d3', sev: 'err', sevText: '一致', rule: 'D3', target: 'GND 0.064mm 线宽', x: 30.988, y: 15.24, msg: '与 KiCad track_width 100% 一致（0.064 mm vs 0.0635 mm）', fix: '精确对齐嘉立创 0.09 mm 极限线宽口径。' },
+        { id: 'k_d4', sev: 'err', sevText: '一致', rule: 'D4', target: 'Bottom GND 板边 (×2)', x: 32.004, y: 0.178, msg: '与 KiCad copper_edge_clearance 条数（2 条）与数值（0.051 vs 0.0508 mm）全同', fix: '精度吻合至 0.001 mm。' }
+      ]
+    }
+  };
+
+  let curBoardKey = 'elec';
+  let curState = 'before';
+  let curSevFilter = 'ALL';
+  let curRuleGrpFilter = 'ALL';
+  let selectedFindingId = 'e6a';
+
+  function _matchesFilter(f) {
+    if (curSevFilter !== 'ALL' && f.sev !== curSevFilter) return false;
+    if (curRuleGrpFilter === 'E' && !String(f.rule || '').startsWith('E')) return false;
+    if (curRuleGrpFilter === 'D' && !String(f.rule || '').startsWith('D')) return false;
+    return true;
+  }
+
+  function renderTab1() {
+    const b = BOARDS[curBoardKey];
+    const bw = b.sizeW || 50.8, bh = b.sizeH || 30.48;
+    const sx = x => 26 + (x / bw) * 508;
+    const sy = y => 330 - (y / bh) * 304.8;
+    const scaleX = 508 / bw, scaleY = 304.8 / bh;
+    const effectiveAfter = curState === 'after' && b.supportsAfter;
+    const afterBtn = document.querySelector('#state-selector [data-state="after"]');
+    afterBtn.disabled = !b.supportsAfter;
+    afterBtn.style.opacity = b.supportsAfter ? '1' : '0.45';
+    afterBtn.textContent = b.supportsAfter
+      ? '副本修复复审（必改 0 · 风险 0）'
+      : '只读双格式交叉核对（不改板）';
+    if (!b.supportsAfter && curState === 'after') {
+      curState = 'before';
+      document.querySelectorAll('#state-selector .pill').forEach(p => p.classList.toggle('active', p.dataset.state === 'before'));
+    }
+
+    const counts = effectiveAfter ? b.countsAfter : b.countsBefore;
+    document.getElementById('state-counters').innerHTML = `
+      <span class="sev ${counts.err ? 'err' : 'ok'}">必改：${counts.err}</span>
+      <span class="sev ${counts.risk ? 'risk' : 'ok'}">风险：${counts.risk}</span>
+      <span class="sev ${counts.sug ? 'sug' : 'ok'}">建议：${counts.sug}</span>
+      <span class="sev ${effectiveAfter ? 'ok' : 'sug'}">${effectiveAfter ? '复审状态：PASS（零残留）' : (b.supportsAfter ? '初审状态：拦截投板' : 'KiCad 10.0.7 对照模式')}</span>
+    `;
+
+    // Render SVG PCB
+    const svg = document.getElementById('pcb-svg');
+    let g = `
+      <defs>
+        <pattern id="pcbGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+          <path d="M 20 0 L 0 0 0 20" fill="none" stroke="rgba(34,211,238,0.08)" stroke-width="0.8"/>
+        </pattern>
+      </defs>
+      <rect x="0" y="0" width="560" height="356" fill="#060a12"/>
+      <rect x="26" y="25.2" width="508" height="304.8" rx="10" fill="#0b1f18" stroke="#10b981" stroke-width="2"/>
+      <rect x="26" y="25.2" width="508" height="304.8" rx="10" fill="url(#pcbGrid)"/>
+      <text x="34" y="18" fill="#64789c" font-family="monospace" font-size="11">BOARD: ${b.name} | ${bw.toFixed(2)} × ${bh.toFixed(2)} mm | ${effectiveAfter ? 'REPLICA FIXED (AFTER)' : 'ORIGINAL READ-ONLY (BEFORE)'}</text>
+      <!-- Bottom GND Pour with Cutout -->
+      <rect x="44" y="45" width="472" height="266" rx="6" fill="rgba(16,185,129,0.07)" stroke="rgba(16,185,129,0.22)" stroke-dasharray="5 4"/>
+    `;
+
+    // Traces & special features per board
+    if (curBoardKey === 'elec') {
+      // SIG_TX bridge (broken before, 45-deg fixed after)
+      if (!effectiveAfter) {
+        g += `<line x1="${sx(10.16)}" y1="${sy(16.51)}" x2="${sx(15.24)}" y2="${sy(16.51)}" stroke="#f43f5e" stroke-width="3"/>`;
+        g += `<line x1="${sx(22.0)}" y1="${sy(16.51)}" x2="${sx(25.4)}" y2="${sy(16.51)}" stroke="#f43f5e" stroke-width="3"/>`;
+        g += `<line x1="${sx(15.24)}" y1="${sy(16.51)}" x2="${sx(22.0)}" y2="${sy(16.51)}" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+        // Solid FILL shorting SIG_OUT
+        g += `<rect x="${sx(15.2)}" y="${sy(15.5)}" width="52" height="32" fill="rgba(244,63,94,0.32)" stroke="#f43f5e" stroke-width="1.6"/>`;
+        g += `<line x1="${sx(8.5)}" y1="${sy(13.97)}" x2="${sx(24.8)}" y2="${sy(13.97)}" stroke="#fbbf24" stroke-width="2.6"/>`;
+        // Orphan clock copper
+        g += `<line x1="${sx(29.0)}" y1="${sy(10.16)}" x2="${sx(37.0)}" y2="${sy(10.16)}" stroke="#f43f5e" stroke-width="2.6" stroke-dasharray="6 3"/>`;
+      } else {
+        g += `<polyline points="${sx(10.16)},${sy(16.51)} ${sx(16.0)},${sy(16.51)} ${sx(18.0)},${sy(18.5)} ${sx(23.4)},${sy(18.5)} ${sx(25.4)},${sy(16.51)}" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+        g += `<polyline points="${sx(12.7)},${sy(24.5)} ${sx(24.0)},${sy(24.5)} ${sx(26.0)},${sy(24.13)} ${sx(38.1)},${sy(24.13)}" fill="none" stroke="#22d3ee" stroke-width="2.6"/>`;
+        g += `<polyline points="${sx(38.1)},${sy(24.13)} ${sx(38.1)},${sy(17.78)}" fill="none" stroke="#22d3ee" stroke-width="2.6"/>`;
+      }
+    } else if (curBoardKey === 'proc') {
+      if (!effectiveAfter) {
+        // 90 deg corner
+        g += `<polyline points="${sx(13.0)},${sy(17.272)} ${sx(25.4)},${sy(17.272)} ${sx(25.4)},${sy(15.24)}" fill="none" stroke="#f59e0b" stroke-width="2.8"/>`;
+        // Edge-hugging bottom track
+        g += `<line x1="${sx(28.0)}" y1="${sy(0.127)}" x2="${sx(38.0)}" y2="${sy(0.127)}" stroke="#f43f5e" stroke-width="2.6"/>`;
+        // Thin track
+        g += `<line x1="${sx(28.0)}" y1="${sy(7.62)}" x2="${sx(34.29)}" y2="${sy(7.62)}" stroke="#f43f5e" stroke-width="1.1"/>`;
+        // Via in pad C1.2
+        g += `<circle cx="${sx(11.176)}" cy="${sy(8.89)}" r="5" fill="#070b14" stroke="#f43f5e" stroke-width="2.4"/>`;
+      } else {
+        // 45 deg chamfered corner
+        g += `<polyline points="${sx(13.0)},${sy(17.272)} ${sx(24.2)},${sy(17.272)} ${sx(25.4)},${sy(16.07)} ${sx(25.4)},${sy(15.24)}" fill="none" stroke="#10b981" stroke-width="2.8"/>`;
+        // Safe edge track
+        g += `<line x1="${sx(28.0)}" y1="${sy(1.4)}" x2="${sx(38.0)}" y2="${sy(1.4)}" stroke="#10b981" stroke-width="2.8"/>`;
+        // Widened track + proper vias
+        g += `<line x1="${sx(28.0)}" y1="${sy(7.62)}" x2="${sx(34.29)}" y2="${sy(7.62)}" stroke="#10b981" stroke-width="2.8"/>`;
+        g += `<line x1="${sx(11.176)}" y1="${sy(8.89)}" x2="${sx(13.4)}" y2="${sy(8.89)}" stroke="#10b981" stroke-width="2.5"/>`;
+        g += `<circle cx="${sx(13.4)}" cy="${sy(8.89)}" r="6" fill="#070b14" stroke="#10b981" stroke-width="2.4"/>`;
+      }
+      g += `<circle cx="${sx(30.48)}" cy="${sy(7.62)}" r="${effectiveAfter ? 6 : 3.2}" fill="#070b14" stroke="${effectiveAfter ? '#10b981' : '#f43f5e'}" stroke-width="2"/>`;
+      g += `<circle cx="${sx(34.29)}" cy="${sy(7.62)}" r="${effectiveAfter ? 6 : 4.2}" fill="#070b14" stroke="${effectiveAfter ? '#10b981' : '#f43f5e'}" stroke-width="1.6"/>`;
+    } else if (curBoardKey === 'buck') {
+      // 24V -> 5V Buck Power Board: VIN_24V, SW_NODE, VOUT_5V, FB_DIV + Exempt U1.EP Thermal Pad
+      g += `<line x1="${sx(7.62)}" y1="${sy(23.37)}" x2="${sx(22.8)}" y2="${sy(23.37)}" stroke="${effectiveAfter ? '#10b981' : '#f43f5e'}" stroke-width="${effectiveAfter ? 4.2 : 1.3}"/>`;
+      g += `<line x1="${sx(29.3)}" y1="${sy(17.15)}" x2="${sx(35.0)}" y2="${sy(17.15)}" stroke="${effectiveAfter ? '#10b981' : '#f59e0b'}" stroke-width="${effectiveAfter ? 3.8 : 1.7}"/>`;
+      g += `<line x1="${sx(40.5)}" y1="${sy(17.78)}" x2="${sx(49.78)}" y2="${sy(17.78)}" stroke="#22d3ee" stroke-width="3.6"/>`;
+      // U1.EP thermal stitching via (ALWAYS green — exempted!)
+      g += `<rect x="${sx(26.42)-12}" y="${sy(17.78)-12}" width="24" height="24" rx="2" fill="rgba(16,185,129,0.25)" stroke="#10b981" stroke-width="1.3" stroke-dasharray="3 2"/>`;
+      g += `<circle cx="${sx(26.42)}" cy="${sy(17.78)}" r="4.5" fill="#070b14" stroke="#10b981" stroke-width="2"/>`;
+      g += `<text x="${sx(26.42)}" y="${sy(17.78)+23}" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="9.5">U1.EP 散热孔(0误报)</text>`;
+      if (!effectiveAfter) {
+        // C_OUT1.1 via-in-pad (red)
+        g += `<circle cx="${sx(44.196)}" cy="${sy(23.368)}" r="4.8" fill="#070b14" stroke="#f43f5e" stroke-width="2.4"/>`;
+        // Narrow GND via ring (red)
+        g += `<circle cx="${sx(46.228)}" cy="${sy(25.908)}" r="3.6" fill="#070b14" stroke="#f43f5e" stroke-width="1.6"/>`;
+        // FB_DIV 90 deg corner (cyan/gold)
+        g += `<polyline points="${sx(36.07)},${sy(8.128)} ${sx(40.132)},${sy(8.128)} ${sx(40.132)},${sy(9.65)}" fill="none" stroke="#f59e0b" stroke-width="2.4"/>`;
+      } else {
+        // C_OUT1.1 via moved outside pad with short trace (green)
+        g += `<line x1="${sx(44.196)}" y1="${sy(23.368)}" x2="${sx(42.2)}" y2="${sy(23.368)}" stroke="#10b981" stroke-width="2.6"/>`;
+        g += `<circle cx="${sx(42.2)}" cy="${sy(23.368)}" r="5.5" fill="#070b14" stroke="#10b981" stroke-width="2.2"/>`;
+        // Enlarged GND via ring (green)
+        g += `<circle cx="${sx(46.228)}" cy="${sy(25.908)}" r="6" fill="#070b14" stroke="#10b981" stroke-width="2.4"/>`;
+        // FB_DIV 45 deg chamfered corner (green)
+        g += `<polyline points="${sx(36.07)},${sy(8.128)} ${sx(39.0)},${sy(8.128)} ${sx(40.132)},${sy(9.1)} ${sx(40.132)},${sy(9.65)}" fill="none" stroke="#10b981" stroke-width="2.6"/>`;
+      }
+    } else if (curBoardKey === 'aicop') {
+      // 5V top pour zone
+      g += `<rect x="${sx(22.0)}" y="${sy(25.2)}" width="${24.0 * scaleX}" height="${8.2 * scaleY}" rx="4" fill="${effectiveAfter ? 'rgba(16,185,129,0.22)' : 'rgba(244,63,94,0.16)'}" stroke="${effectiveAfter ? '#10b981' : '#f59e0b'}" stroke-width="1.3"/>`;
+      g += `<text x="${sx(23.0)}" y="${sy(24.0)}" fill="${effectiveAfter ? '#6ee7b7' : '#fde68a'}" font-family="monospace" font-size="9.5">5V TOP POUR${effectiveAfter ? ' (已愈合)' : ' (铜字挖空!)'}</text>`;
+      // Clean blank-space board-edge copper logo Rev1.0 (ALWAYS green 0 FP!)
+      g += `<rect x="${sx(43.5)}" y="${sy(5.4)}" width="62" height="16" rx="3" fill="rgba(16,185,129,0.18)" stroke="#10b981" stroke-dasharray="3 2"/>`;
+      g += `<text x="${sx(43.5)+31}" y="${sy(5.4)+11.5}" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="9">Rev1.0 (0误报)</text>`;
+      // 3A power trace
+      g += `<line x1="${sx(17.5)}" y1="${sy(18.5)}" x2="${sx(45.5)}" y2="${sy(18.5)}" stroke="${effectiveAfter ? '#10b981' : '#f43f5e'}" stroke-width="${effectiveAfter ? 4.4 : 1.3}"/>`;
+      if (!effectiveAfter) {
+        // Copper STRINGs punching isolation voids inside 5V pour + colliding J_OUT
+        [[30.0, 21.8, '5V'], [34.5, 21.8, 'GND'], [39.5, 21.8, '3V3'], [46.2, 23.6, 'VIN']].forEach(([tx, ty, txt]) => {
+          g += `<rect x="${sx(tx)-14}" y="${sy(ty)-8}" width="28" height="16" rx="2" fill="#060a12" stroke="#f43f5e" stroke-width="1.4" stroke-dasharray="2 2"/>`;
+          g += `<text x="${sx(tx)}" y="${sy(ty)+3.5}" text-anchor="middle" fill="#fda4af" font-family="monospace" font-size="9.5" font-weight="700">${txt}</text>`;
+        });
+        // Foreign SPI_CLK cutting right through Y1 + UART_TX via
+        g += `<line x1="${sx(32.5)}" y1="${sy(12.0)}" x2="${sx(45.5)}" y2="${sy(12.0)}" stroke="#f59e0b" stroke-width="2.4"/>`;
+        g += `<circle cx="${sx(40.4)}" cy="${sy(11.4)}" r="4.5" fill="#070b14" stroke="#f59e0b" stroke-width="2"/>`;
+      } else {
+        // Detoured 45-deg SPI_CLK safely outside Y1
+        g += `<polyline points="${sx(32.5)},${sy(12.0)} ${sx(34.2)},${sy(12.0)} ${sx(35.8)},${sy(7.8)} ${sx(42.5)},${sy(7.8)} ${sx(44.2)},${sy(12.0)} ${sx(45.5)},${sy(12.0)}" fill="none" stroke="#10b981" stroke-width="2.4"/>`;
+        g += `<circle cx="${sx(44.0)}" cy="${sy(8.2)}" r="4.5" fill="#070b14" stroke="#10b981" stroke-width="2"/>`;
+      }
+    } else {
+      // KiCad crosscheck board
+      g += `<line x1="${sx(8.636)}" y1="${sy(11.5)}" x2="${sx(8.636)}" y2="${sy(16.0)}" stroke="#f43f5e" stroke-width="2.6"/>`;
+      g += `<line x1="${sx(6.0)}" y1="${sy(13.97)}" x2="${sx(14.0)}" y2="${sy(13.97)}" stroke="#f59e0b" stroke-width="2.6"/>`;
+      g += `<line x1="${sx(12.0)}" y1="${sy(16.51)}" x2="${sx(15.24)}" y2="${sy(16.51)}" stroke="#f43f5e" stroke-width="2.6"/>`;
+      g += `<line x1="${sx(15.24)}" y1="${sy(16.51)}" x2="${sx(23.5)}" y2="${sy(16.51)}" stroke="#f43f5e" stroke-width="1.4" stroke-dasharray="4 4"/>`;
+      g += `<polyline points="${sx(16.0)},${sy(13.208)} ${sx(25.4)},${sy(13.208)} ${sx(25.4)},${sy(11.6)}" fill="none" stroke="#22d3ee" stroke-width="2.4"/>`;
+      g += `<line x1="${sx(30.0)}" y1="${sy(0.35)}" x2="${sx(36.0)}" y2="${sy(0.35)}" stroke="#f43f5e" stroke-width="2.2"/>`;
+      g += `<circle cx="${sx(8.636)}" cy="${sy(8.89)}" r="5" fill="#070b14" stroke="#f43f5e" stroke-width="2.2"/>`;
+      g += `<circle cx="${sx(35.56)}" cy="${sy(15.24)}" r="3.4" fill="#070b14" stroke="#f43f5e" stroke-width="2"/>`;
+    }
+
+    // Components
+    b.components.forEach(c => {
+      const cx = sx(c.x), cy = sy(c.y), cw = c.w * scaleX, ch = c.h * scaleY;
+      g += `
+        <rect x="${cx - cw/2}" y="${cy - ch/2}" width="${cw}" height="${ch}" rx="3" fill="#17243b" stroke="#64789c" stroke-width="1.3"/>
+        <rect x="${cx - cw/2 - 3}" y="${cy - 4}" width="6" height="8" rx="1" fill="#eab308"/>
+        <rect x="${cx + cw/2 - 3}" y="${cy - 4}" width="6" height="8" rx="1" fill="#eab308"/>
+        <text x="${cx}" y="${cy - ch/2 - 5}" text-anchor="middle" fill="#cbd5e1" font-family="monospace" font-size="10.5">${c.label}</text>
+      `;
+    });
+
+    // Finding callout pins (respecting interactive severity/rule-group filter)
+    const filteredFindings = b.findings.filter(_matchesFilter);
+    const filteredIds = new Set(filteredFindings.map(f => f.id));
+    if (filteredFindings.length && !filteredIds.has(selectedFindingId)) {
+      selectedFindingId = filteredFindings[0].id;
+    }
+    b.findings.forEach(f => {
+      const fx = sx(f.x), fy = sy(f.y);
+      const isMatch = filteredIds.has(f.id);
+      const isSel = isMatch && f.id === selectedFindingId;
+      const col = effectiveAfter ? '#10b981' : (f.sev === 'err' ? '#f43f5e' : (f.sev === 'risk' ? '#f59e0b' : '#22d3ee'));
+      const opac = isMatch ? '1' : '0.18';
+      if (isSel) {
+        g += `
+          <line x1="${fx}" y1="25.2" x2="${fx}" y2="330" stroke="${col}" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
+          <line x1="26" y1="${fy}" x2="534" y2="${fy}" stroke="${col}" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
+          <circle cx="${fx}" cy="${fy}" r="14" fill="none" stroke="${col}" stroke-width="2" opacity="0.85"/>
+        `;
+      }
+      g += `
+        <g class="pin-hit" data-fid="${f.id}" opacity="${opac}" style="cursor:pointer;">
+          <circle cx="${fx}" cy="${fy}" r="${isSel ? 7 : 5.5}" fill="${col}" stroke="#070b14" stroke-width="1.8"/>
+          <text x="${fx + 9}" y="${fy + 4}" fill="${col}" font-family="monospace" font-size="10.5" font-weight="700">${f.rule}</text>
+        </g>
+      `;
+    });
+
+    svg.innerHTML = g;
+    svg.querySelectorAll('.pin-hit').forEach(el => {
+      el.addEventListener('click', () => {
+        selectedFindingId = el.dataset.fid;
+        renderTab1();
+      });
+    });
+
+    // SHA-256 lock bar (distinguish real single-project SHA-256 vs composite teaching showcase vs cross-check)
+    document.getElementById('sha-bar').innerHTML = b.isCompositeShowcase ? `
+      <div><span class="sha-tag" style="background:var(--amber);color:#1f1300;">综合教学示意视图（非单工程哈希）</span> <span style="margin-left:8px;color:#fde68a;">${b.showcaseOriginNote}</span></div>
+      <div style="color:var(--muted);">${effectiveAfter ? '<span class="c-green">修复后视图：全部 6 项教学缺陷清零</span> · ' : ''}${b.showcaseVerifyNote}</div>
+    ` : (b.supportsAfter ? `
+      <div><span class="sha-tag">原工程 SHA-256 零改动锁死</span> <span style="margin-left:8px;color:#a7f3d0;">${b.shaOrig.slice(0, 28)}...</span></div>
+      <div style="color:var(--muted);">副本哈希：${effectiveAfter ? '<span class="c-cyan">' + b.shaReplica.slice(0, 20) + '... (已独立修复)</span>' : '待副本修复'}</div>
+    ` : `
+      <div><span class="sha-tag" style="background:var(--cyan);color:#042029;">双格式交叉核对模式</span> <span style="margin-left:8px;">${b.shaOrig}</span></div>
+      <div style="color:var(--muted);">${b.shaReplica}</div>
+    `);
+
+    // Findings table (filtered)
+    const matchBadge = document.getElementById('filter-match-badge');
+    if (matchBadge) {
+      matchBadge.textContent = `显示 ${filteredFindings.length} / ${b.findings.length} 条`;
+    }
+    const tbody = document.getElementById('findings-tbody');
+    if (!filteredFindings.length) {
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--dim);padding:20px;">当前筛选条件下无匹配项（可切回「全部级别 / 全部规则」）</td></tr>`;
+      document.getElementById('finding-detail').innerHTML = `<div style="color:var(--dim);">当前规则/严重度筛选组合在该示例板上为 0 命中。</div>`;
+      return;
+    }
+    tbody.innerHTML = filteredFindings.map(f => `
+      <tr class="click-row ${f.id === selectedFindingId ? 'selected' : ''}" data-fid="${f.id}">
+        <td><span class="sev ${effectiveAfter ? 'ok' : f.sev}">${effectiveAfter ? '已清零' : f.sevText}</span></td>
+        <td><span class="code">${f.rule}</span></td>
+        <td>${f.target}</td>
+        <td style="font-family:var(--mono);font-size:12px;">(${f.x.toFixed(2)}, ${f.y.toFixed(2)})</td>
+        <td>${effectiveAfter ? '<span class="c-green">复审消失</span>' : '<span class="c-red">命中拦截</span>'}</td>
+      </tr>
+    `).join('');
+    tbody.querySelectorAll('.click-row').forEach(tr => {
+      tr.addEventListener('click', () => {
+        selectedFindingId = tr.dataset.fid;
+        renderTab1();
+      });
+    });
+
+    const curF = filteredFindings.find(f => f.id === selectedFindingId) || filteredFindings[0];
+    document.getElementById('finding-detail').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+        <strong><span class="code">${curF.rule}</span> · ${curF.target}</strong>
+        <span style="font-family:var(--mono);font-size:12px;color:var(--cyan);">坐标 (${curF.x}, ${curF.y}) mm</span>
+      </div>
+      <div style="color:var(--muted);margin-bottom:6px;"><strong>检出证据：</strong>${curF.msg}</div>
+      <div style="color:#a7f3d0;"><strong>${effectiveAfter ? '副本已执行修复与复查结论：' : '建议副本修复动作：'}</strong>${curF.fix}</div>
+    `;
+  }
+
+  document.querySelectorAll('#sev-filter .pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#sev-filter .pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      curSevFilter = btn.dataset.sev;
+      renderTab1();
+    });
+  });
+  document.querySelectorAll('#rule-group-filter .pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#rule-group-filter .pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      curRuleGrpFilter = btn.dataset.rgrp;
+      renderTab1();
+    });
+  });
+
+  function renderDisasterStage(sc) {
+    const el = document.getElementById('disaster-stage');
+    if (!el) return;
+    if (sc === 'copper_text') {
+      el.innerHTML = `
+        <div class="grid-2" style="gap:14px;">
+          <div style="background:#080d18;border:1px solid rgba(244,63,94,0.45);border-radius:12px;padding:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong class="c-red">翻车原状：AI 把引脚标签误画在 Top Layer 铜层</strong>
+              <span class="sev err">D8 命中 60 条（5 必改 + 55 风险）</span>
+            </div>
+            <svg viewBox="0 0 420 175" width="100%" xmlns="http://www.w3.org/2000/svg">
+              <rect x="0" y="0" width="420" height="175" rx="8" fill="#060a12"/>
+              <rect x="14" y="14" width="392" height="147" rx="8" fill="#0d231b" stroke="#f43f5e" stroke-width="1.6"/>
+              <rect x="26" y="28" width="250" height="118" rx="6" fill="rgba(244,63,94,0.18)" stroke="#f59e0b" stroke-dasharray="4 3"/>
+              <text x="34" y="44" fill="#fde68a" font-family="monospace" font-size="10.5">5V 顶层大电流铺铜（被铜字挖成筛子！）</text>
+              <g>
+                <rect x="40" y="56" width="48" height="24" rx="3" fill="#060a12" stroke="#f43f5e" stroke-dasharray="3 2"/>
+                <text x="64" y="72" text-anchor="middle" fill="#fda4af" font-family="monospace" font-size="11" font-weight="700">5V</text>
+                <rect x="102" y="56" width="54" height="24" rx="3" fill="#060a12" stroke="#f43f5e" stroke-dasharray="3 2"/>
+                <text x="129" y="72" text-anchor="middle" fill="#fda4af" font-family="monospace" font-size="11" font-weight="700">3V3</text>
+                <rect x="170" y="56" width="54" height="24" rx="3" fill="#060a12" stroke="#f43f5e" stroke-dasharray="3 2"/>
+                <text x="197" y="72" text-anchor="middle" fill="#fda4af" font-family="monospace" font-size="11" font-weight="700">GND</text>
+                <rect x="74" y="96" width="60" height="24" rx="3" fill="#060a12" stroke="#f43f5e" stroke-width="2"/>
+                <text x="104" y="112" text-anchor="middle" fill="#f43f5e" font-family="monospace" font-size="11" font-weight="700">VIN×4叠堆</text>
+                <rect x="248" y="92" width="22" height="32" rx="2" fill="#eab308"/>
+                <rect x="234" y="98" width="44" height="20" rx="2" fill="rgba(244,63,94,0.35)" stroke="#f43f5e" stroke-width="1.8"/>
+                <text x="256" y="112" text-anchor="middle" fill="#fff" font-family="monospace" font-size="10" font-weight="700">VIN</text>
+              </g>
+              <rect x="294" y="28" width="98" height="118" rx="6" fill="#101a2e" stroke="#334155"/>
+              <text x="343" y="54" text-anchor="middle" fill="#fca5a5" font-size="11" font-weight="700">单板实测后果</text>
+              <text x="343" y="78" text-anchor="middle" fill="#e2e8f0" font-family="monospace" font-size="11">原生 DRC 137 条</text>
+              <text x="343" y="98" text-anchor="middle" fill="#fda4af" font-family="monospace" font-size="10.5">(125 条文本 DRC)</text>
+              <text x="343" y="122" text-anchor="middle" fill="#fbbf24" font-family="monospace" font-size="10.5">5V 压降 5.30 mV</text>
+            </svg>
+            <div style="font-size:12.5px;color:var(--muted);margin-top:8px;">大模型把 <span class="code">5V/3V3/GND/VIN</span> 独立 <span class="code">STRING</span> 错放到顶层铜：嘉立创重铺铜时自动避让铜字，在电源平面挖出几十个空洞并直接压盖端子焊盘。</div>
+          </div>
+          <div style="background:#080d18;border:1px solid rgba(16,185,129,0.45);border-radius:12px;padding:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong class="c-green">体检修复后：迁至丝印层 + 保留板边合法铜字</strong>
+              <span class="sev ok">D8 60 → 0 · 空白铜字 0 误报</span>
+            </div>
+            <svg viewBox="0 0 420 175" width="100%" xmlns="http://www.w3.org/2000/svg">
+              <rect x="0" y="0" width="420" height="175" rx="8" fill="#060a12"/>
+              <rect x="14" y="14" width="392" height="147" rx="8" fill="#0d231b" stroke="#10b981" stroke-width="1.6"/>
+              <rect x="26" y="28" width="250" height="118" rx="6" fill="rgba(16,185,129,0.24)" stroke="#10b981"/>
+              <text x="34" y="44" fill="#6ee7b7" font-family="monospace" font-size="10.5">5V 顶层大电流铺铜（完整实心愈合！）</text>
+              <text x="48" y="88" fill="#e2e8f0" font-family="monospace" font-size="10" opacity="0.85">Top SilkS 丝印：5V · 3V3 · GND · VIN</text>
+              <rect x="248" y="92" width="22" height="32" rx="2" fill="#eab308"/>
+              <rect x="34" y="114" width="114" height="22" rx="4" fill="rgba(16,185,129,0.16)" stroke="#10b981" stroke-dasharray="3 2"/>
+              <text x="91" y="129" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="10">空白板边 Rev1.0 (豁免)</text>
+              <rect x="294" y="28" width="98" height="118" rx="6" fill="#0b1f18" stroke="#10b981"/>
+              <text x="343" y="54" text-anchor="middle" fill="#6ee7b7" font-size="11" font-weight="700">修复实测收益</text>
+              <text x="343" y="78" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="11">DRC 137 → 9</text>
+              <text x="343" y="98" text-anchor="middle" fill="#a7f3d0" font-family="monospace" font-size="10.5">(文本 DRC -100%)</text>
+              <text x="343" y="122" text-anchor="middle" fill="#22d3ee" font-family="monospace" font-size="10.5">压降 -28.4% (3.80mV)</text>
+            </svg>
+            <div style="font-size:12.5px;color:var(--muted);margin-top:8px;"><span class="code">preflight v0.2.2</span> 新增 <span class="code">D8</span> 精准区分<strong>板边空白区版本号/Logo 铜字（0 误报）</strong>与<strong>侵入铺铜/焊盘净距的误放铜字</strong>，从源头杜绝铜皮碎裂。</div>
+          </div>
+        </div>
+      `;
+    } else {
+      el.innerHTML = `
+        <div class="grid-2" style="gap:14px;">
+          <div style="background:#080d18;border:1px solid rgba(244,63,94,0.45);border-radius:12px;padding:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong class="c-red">翻车原状：细线瓶颈 + 自短接电容 + 晶振穿线</strong>
+              <span class="sev err">官方 DRC 0 错，上电直接翻车</span>
+            </div>
+            <svg viewBox="0 0 420 175" width="100%" xmlns="http://www.w3.org/2000/svg">
+              <rect x="0" y="0" width="420" height="175" rx="8" fill="#060a12"/>
+              <rect x="14" y="14" width="392" height="147" rx="8" fill="#0d231b" stroke="#f59e0b" stroke-width="1.6"/>
+              <!-- Narrow 3A trace -->
+              <line x1="30" y1="48" x2="210" y2="48" stroke="#f43f5e" stroke-width="2.2"/>
+              <text x="32" y="38" fill="#fda4af" font-family="monospace" font-size="10">D3 必改：3A 主线仅 0.076mm（80.69 mV 热点）</text>
+              <!-- Self-shorted cap C90 -->
+              <rect x="255" y="34" width="44" height="24" rx="3" fill="#17243b" stroke="#f43f5e" stroke-width="1.6"/>
+              <rect x="249" y="40" width="8" height="12" fill="#eab308"/><rect x="297" y="40" width="8" height="12" fill="#eab308"/>
+              <text x="277" y="50" text-anchor="middle" fill="#fda4af" font-family="monospace" font-size="9.5">C90</text>
+              <text x="277" y="72" text-anchor="middle" fill="#fda4af" font-family="monospace" font-size="9.5">E9 必改：GND ↔ GND 自短接</text>
+              <!-- Crystal Y1 keepout violated -->
+              <rect x="92" y="96" width="84" height="44" rx="4" fill="#17243b" stroke="#f59e0b" stroke-width="1.6"/>
+              <text x="134" y="114" text-anchor="middle" fill="#fde68a" font-family="monospace" font-size="10">Y1 16MHz</text>
+              <line x1="40" y1="126" x2="230" y2="126" stroke="#f43f5e" stroke-width="2.6"/>
+              <circle cx="152" cy="126" r="5" fill="#070b14" stroke="#f43f5e" stroke-width="2"/>
+              <text x="242" y="129" fill="#fde68a" font-family="monospace" font-size="10">D9 风险：SPI_CLK 穿晶振底部</text>
+            </svg>
+            <div style="font-size:12.5px;color:var(--muted);margin-top:8px;">电容两端错接同网（<span class="code">E9</span>）与数字时钟穿越晶振底部（<span class="code">D9</span>）在传统几何 DRC 中<strong>全部静默放行</strong>，等到贴片上电才发现不起振或退耦失效。</div>
+          </div>
+          <div style="background:#080d18;border:1px solid rgba(16,185,129,0.45);border-radius:12px;padding:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong class="c-green">体检修复后：加宽载流 + 恢复退耦 + 晶振净空</strong>
+              <span class="sev ok">D3/E9/D9 全清零 · 压降 -64.4%</span>
+            </div>
+            <svg viewBox="0 0 420 175" width="100%" xmlns="http://www.w3.org/2000/svg">
+              <rect x="0" y="0" width="420" height="175" rx="8" fill="#060a12"/>
+              <rect x="14" y="14" width="392" height="147" rx="8" fill="#0d231b" stroke="#10b981" stroke-width="1.6"/>
+              <!-- Widened 3A trace -->
+              <line x1="30" y1="48" x2="210" y2="48" stroke="#10b981" stroke-width="7"/>
+              <text x="32" y="34" fill="#6ee7b7" font-family="monospace" font-size="10">加宽主线 + 并联过孔：压降 80.69→28.71 mV</text>
+              <!-- Fixed C90 -->
+              <rect x="255" y="34" width="44" height="24" rx="3" fill="#17243b" stroke="#10b981" stroke-width="1.6"/>
+              <rect x="249" y="40" width="8" height="12" fill="#eab308"/><rect x="297" y="40" width="8" height="12" fill="#eab308"/>
+              <text x="277" y="50" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="9.5">C90</text>
+              <text x="277" y="72" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="9.5">5V ↔ GND 正常退耦</text>
+              <!-- Clean crystal keepout -->
+              <rect x="92" y="94" width="84" height="44" rx="4" fill="#17243b" stroke="#10b981" stroke-width="1.6"/>
+              <text x="134" y="119" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="10">Y1 完整地屏蔽</text>
+              <polyline points="40,126 74,126 88,148 184,148 198,126 230,126" fill="none" stroke="#10b981" stroke-width="2.4"/>
+              <text x="242" y="129" fill="#6ee7b7" font-family="monospace" font-size="10">45° 绕出禁布区 · 45 例召回 100%</text>
+            </svg>
+            <div style="font-size:12.5px;color:var(--muted);margin-top:8px;">45 例受控故障注入基准实测 <span class="code">v0.2.1 (36/45) → v0.2.2 (45/45 = 100%, FN=0)</span>，在零新增误报前提下彻底堵住上述三类实战漏报。</div>
+          </div>
+        </div>
+      `;
+    }
+  }
+  document.querySelectorAll('#disaster-scenario-selector .pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#disaster-scenario-selector .pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      renderDisasterStage(btn.dataset.sc);
+    });
+  });
+
+  document.querySelectorAll('#board-selector .pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#board-selector .pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      curBoardKey = btn.dataset.board;
+      selectedFindingId = BOARDS[curBoardKey].findings[0].id;
+      renderTab1();
+    });
+  });
+  document.querySelectorAll('#state-selector .pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      document.querySelectorAll('#state-selector .pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      curState = btn.dataset.state;
+      renderTab1();
+    });
+  });
+
+  /* ==================== 3. TAB 2A: 3D IR-DROP & VIA SHARING ==================== */
+  const PHASES = {
+    V: {
+      title: 'V 相（3.0 A 重点改版对比）',
+      viaHeader: '金属化过孔圆筒壁三维串联电导 — 截面净注入电流守恒 ΣI_z = 3000.0 mA（3 孔均 ≤ 1500 mA 安全线）',
+      revA: { dv: 80.69, reff: 26.90, pcu: 242.07, jmax: 372.2, dt: 13.2, vias: [{ name: 'V9（串联下层）', ma: 3000.0 }, { name: 'V8（串联回顶）', ma: 3000.0 }] },
+      revB: { dv: 28.71, reff: 9.57, pcu: 86.12, jmax: 329.7, dt: 5.9, vias: [{ name: 'V239（最靠 U1.8）', ma: 1216.4 }, { name: 'V240（中间孔）', ma: 927.5 }, { name: 'V241（南侧孔）', ma: 856.1 }] },
+      deltaText: '-64.4%（压降 2.81× 改善）',
+      insight: 'Rev.A 的 0.30 mm 窄颈段铜损高达 242.1 mW，且两颗过孔串联各扛 3000 mA 严重过载；Rev.B 换用 1.15 mm 底层平行母线 + 3 颗并联过孔后，压降暴降 64.4%（80.69 → 28.71 mV），并精准揭示并联三孔按距离呈 40.5% / 30.9% / 28.5% 非均匀真实分流（均安全压在 1.5 A 载流线之下）。'
+    },
+    U: {
+      title: 'U 相（3.0 A · 双孔偏紧预警）',
+      viaHeader: '金属化过孔圆筒壁三维串联电导 — 截面净注入 ΣI_net = 3000.0 mA（含局部层间环流，单孔峰值模值和 Σ|I_via| = 3040.6 mA）',
+      revA: { dv: 32.68, reff: 10.89, pcu: 98.05, jmax: 407.5, dt: 7.7, vias: [{ name: 'V6（单孔过载）', ma: 3000.0 }] },
+      revB: { dv: 26.63, reff: 8.88, pcu: 79.89, jmax: 305.4, dt: 6.1, vias: [{ name: 'V234（北侧孔）', ma: 1810.1 }, { name: 'V235（南侧孔）', ma: 1230.5 }] },
+      deltaText: '-18.5%（峰值电流密度 -25.1%）',
+      insight: 'U 相由 Rev.A 单孔扛 3000 mA 升级为双过孔并联后，压降降至 26.63 mV、峰值密度下降 25.1%；但 3D 场求解同时如实抓出北侧 V234 峰值电流达 1810.1 mA（超出 1500 mA 推荐线 20.7%，且两孔峰值模值和 3040.6 mA 含局部层间环流，截面净注入仍严格守恒于 3000.0 mA），印证如 V/W 相采用三孔并联更为宽裕。'
+    },
+    W: {
+      title: 'W 相（3.0 A · 暴露隐藏 Rev.C 优化靶点）',
+      viaHeader: '金属化过孔圆筒壁三维串联电导 — 截面净注入电流守恒 ΣI_z = 3000.0 mA（3 孔均 ≤ 1500 mA 安全线）',
+      revA: { dv: 33.23, reff: 11.08, pcu: 99.68, jmax: 357.1, dt: 6.0, vias: [{ name: 'V7（单孔过载）', ma: 3000.0 }] },
+      revB: { dv: 43.13, reff: 14.38, pcu: 129.38, jmax: 319.2, dt: 7.7, vias: [{ name: 'V236（北侧孔）', ma: 1232.0 }, { name: 'V238（南侧孔）', ma: 893.6 }, { name: 'V237（中间孔）', ma: 874.4 }] },
+      deltaText: '单孔电流 -58.9% · 总压降 +9.9 mV 权衡暴露',
+      insight: '物理场求解器不仅验证改版收益，还诚实抓出隐藏权衡：Rev.B 为让三相过孔阵顺畅无交叉将 W 相三孔南移，虽将单孔电流由 3000 mA 安全压至 ≤1232 mA、峰值密度下降 10.6%，但顶层扇出细引线变长导致总压降升至 43.13 mV——为后续 Rev.C 加宽顶层扇出至 0.90 mm 提供精确量化坐标。'
+    }
+  };
+
+  function renderIrdrop(phaseKey) {
+    const p = PHASES[phaseKey];
+    const maxDv = 90;
+    document.getElementById('via-sharing-title').textContent = p.viaHeader;
+    document.getElementById('irdrop-compare').innerHTML = `
+      <div style="margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px;">
+          <span><strong class="c-red">Rev.A（早期瓶颈版）</strong> · R<sub>eff</sub>=${p.revA.reff.toFixed(2)} mΩ · 铜损 ${p.revA.pcu.toFixed(1)} mW · ΔT +${p.revA.dt.toFixed(1)}°C</span>
+          <strong class="c-red" style="font-family:var(--mono);">${p.revA.dv.toFixed(2)} mV</strong>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:${(p.revA.dv/maxDv*100).toFixed(1)}%;background:linear-gradient(90deg,#f59e0b,#f43f5e);"></div></div>
+      </div>
+      <div style="margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px;">
+          <span><strong class="c-green">Rev.B（实产 4 层 Gerber）</strong> · R<sub>eff</sub>=${p.revB.reff.toFixed(2)} mΩ · 铜损 ${p.revB.pcu.toFixed(1)} mW · ΔT +${p.revB.dt.toFixed(1)}°C</span>
+          <strong class="c-green" style="font-family:var(--mono);">${p.revB.dv.toFixed(2)} mV</strong>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:${(p.revB.dv/maxDv*100).toFixed(1)}%;background:linear-gradient(90deg,#10b981,#22d3ee);"></div></div>
+      </div>
+      <div class="mini-grid">
+        <div class="mini-card"><div class="k">改版变化</div><div class="v c-cyan" style="font-size:14.5px;">${p.deltaText}</div></div>
+        <div class="mini-card"><div class="k">峰值电流密度 |J|<sub>max</sub></div><div class="v">${p.revA.jmax} → <span class="c-green">${p.revB.jmax}</span></div><div class="d">单位 A/mm²</div></div>
+        <div class="mini-card"><div class="k">跨加载器几何核验</div><div class="v c-green">≤ 0.01%</div><div class="d">Gerber vs 中立板模型</div></div>
+      </div>
+    `;
+    document.getElementById('irdrop-insight').textContent = p.insight;
+
+    const viaHtml = `
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">Rev.A 单/串联过孔过载：</div>
+      ${p.revA.vias.map(v => `
+        <div style="margin-bottom:7px;">
+          <div style="display:flex;justify-content:space-between;font-size:12px;font-family:var(--mono);">
+            <span>${v.name}</span><span class="c-red">${v.ma.toFixed(1)} mA (200% 过载)</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--crimson);"></div></div>
+        </div>
+      `).join('')}
+      <div style="font-size:12px;color:var(--muted);margin:10px 0 6px;">Rev.B 多孔并联单孔峰值电流（0.30 mm 过孔推荐安全线 1500 mA）：</div>
+      ${p.revB.vias.map(v => {
+        const pct = (v.ma / 3000 * 100);
+        const over = v.ma > 1500;
+        const cls = over ? 'c-gold' : 'c-green';
+        const barBg = over ? 'linear-gradient(90deg,#f59e0b,#f97316)' : 'linear-gradient(90deg,#10b981,#22d3ee)';
+        const tag = over ? ' · 偏紧 >1.5A' : '';
+        return `
+          <div style="margin-bottom:7px;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;font-family:var(--mono);">
+              <span>${v.name}</span><span class="${cls}">${v.ma.toFixed(1)} mA (${pct.toFixed(1)}%${tag})</span>
+            </div>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, v.ma/2000*100).toFixed(1)}%;background:${barBg};"></div></div>
+          </div>
+        `;
+      }).join('')}
+    `;
+    document.getElementById('via-sharing-box').innerHTML = viaHtml;
+  }
+  document.querySelectorAll('#phase-selector .pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#phase-selector .pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      renderIrdrop(btn.dataset.phase);
+    });
+  });
+
+  /* ==================== 4. TAB 2B: NGSPICE CANVAS OSCILLOSCOPE ==================== */
+  let curScope = 'inrush';
+  const SCOPES = {
+    inrush: {
+      unitX: 'µs', maxX: 60, unitY: 'A', minY: -5, maxY: 85,
+      labelA: 'Rev.A 直挂 20.1 µF（峰值 76.6 A）',
+      labelB: 'Rev.B2 1.1 µF + PMOS 缓启动（峰值 30.0 A）',
+      fnA: t => t < 2 ? 0 : 76.584 * Math.exp(-(t - 2) / 9.5) * Math.sin(Math.min(Math.PI, ((t - 2) / 5.5) * Math.PI * 0.5)) * (1 + 0.14 * Math.exp(-(t - 2) / 5)),
+      fnB: t => t < 2 ? 0 : 29.983 * Math.exp(-(t - 2) / 2.2) * Math.sin(Math.min(Math.PI, ((t - 2) / 1.4) * Math.PI * 0.5)) + (t > 12 ? 3.2 * (1 - Math.exp(-(t - 12) / 16)) : 0),
+      kpis: [
+        { k: 'Rev.A 峰值浪涌电流', v: '76.58 A', c: 'c-red', d: '20.1 µF 超 Type-C ≤10 µF 规范' },
+        { k: 'Rev.B2 缓启动峰值', v: '29.98 A', c: 'c-green', d: '峰值冲击大幅下降 -60.8%' },
+        { k: '耐压安全裕量', v: '65 V vs 29.7 V', c: 'c-cyan', d: 'Rev.A 38.9V 钳位击穿 30V 芯片' },
+        { k: 'CH224K Pin8 R2 核验', v: '6.44→0.65 mA', c: 'c-violet', d: 'R2=1kΩ→10kΩ 灌流降 10×' }
+      ]
+    },
+    ldo: {
+      unitX: 'µs', maxX: 160, unitY: 'mV', minY: -65, maxY: 35,
+      labelA: 'Rev.A AMS1117 + 纯 MLCC（PM 8.15° · 14 拍剧烈振铃）',
+      labelB: 'Rev.B2 TLV1117LV33（PM 66.24° · 0 振铃平滑恢复）',
+      fnA: t => {
+        if (t < 15) return 0;
+        const dt = t - 15;
+        return -51.27 * Math.exp(-dt / 42) * Math.cos(2 * Math.PI * 0.0882 * dt - 0.35) + 4 * Math.exp(-dt / 12);
+      },
+      fnB: t => {
+        if (t < 15) return 0;
+        const dt = t - 15;
+        return -30.07 * Math.exp(-dt / 12) * Math.sin(Math.min(Math.PI, dt / 18 * Math.PI * 0.65)) * (dt < 5 ? dt / 5 : 1);
+      },
+      kpis: [
+        { k: '开环相位裕度 PM', v: '8.15° → 66.24°', c: 'c-green', d: '彻底消除低 ESR 自激振荡' },
+        { k: '阶跃峰峰值 Vpp', v: '71.75 → 29.97 mV', c: 'c-cyan', d: '50→300 mA 负载阶跃' },
+        { k: '过零振铃拍数', v: '14 拍 → 0 振铃', c: 'c-gold', d: '直接物理复现 E8（1117 低 ESR 自激）规则' },
+        { k: '穿越频率 f_c', v: '88.2 → 111.5 kHz', c: 'c-violet', d: '更快瞬态响应与稳定阻尼' }
+      ]
+    },
+    fb: {
+      unitX: 'ms', maxX: 4.0, unitY: 'V', minY: 4.96, maxY: 5.01,
+      labelA: 'Rev.A 近端采样 + 7.63 mΩ（2.5 A 跌至 4.9805 V）',
+      labelB: 'Rev.B2 远端 Kelvin + 2.87 mΩ（2.5 A 稳于 4.9996 V）',
+      fnA: t => t < 0.6 ? 5.0 : 5.0 - 0.01945 * (1 - Math.exp(-(t - 0.6) / 0.25)) - 0.008 * Math.exp(-(t - 0.6) / 0.14) * Math.sin((t - 0.6) * 14),
+      fnB: t => t < 0.6 ? 5.0 : 5.0 - 0.000372 * (1 - Math.exp(-(t - 0.6) / 0.2)) - 0.004 * Math.exp(-(t - 0.6) / 0.12) * Math.sin((t - 0.6) * 14),
+      kpis: [
+        { k: '2.5 A 载端稳态电压', v: '4.9805 → 4.9996 V', c: 'c-green', d: '近端补偿不足 vs Kelvin 远端补偿' },
+        { k: '稳态误差改善倍率', v: '52× 提升', c: 'c-cyan', d: '-19.45 mV → -0.37 mV' },
+        { k: 'Gerber 实测走线压降', v: '19.08 → 7.17 mV', c: 'c-gold', d: '1.2 mm → 2.0 mm 主干铜皮' },
+        { k: 'INA226 前端波特图', v: '79.576 kHz', c: 'c-violet', d: '相对解析真值误差 0.002%' }
+      ]
+    }
+  };
+
+  function drawScope(hoverRatio) {
+    const canvas = document.getElementById('scope-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const sc = SCOPES[curScope];
+    const W = canvas.width, H = canvas.height;
+    const padL = 62, padR = 24, padT = 26, padB = 34;
+    const pw = W - padL - padR, ph = H - padT - padB;
+    const mapX = t => padL + (t / sc.maxX) * pw;
+    const mapY = v => padT + (1 - (v - sc.minY) / (sc.maxY - sc.minY)) * ph;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#050911';
+    ctx.fillRect(0, 0, W, H);
+
+    // Grid
+    ctx.strokeStyle = 'rgba(52, 80, 126, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.font = '12px monospace';
+    ctx.fillStyle = '#64789c';
+    for (let i = 0; i <= 5; i++) {
+      const y = padT + (i / 5) * ph;
+      const val = sc.maxY - (i / 5) * (sc.maxY - sc.minY);
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+      ctx.fillText(val.toFixed(sc.unitY === 'V' ? 3 : 0) + ' ' + sc.unitY, 6, y + 4);
+    }
+    for (let i = 0; i <= 6; i++) {
+      const x = padL + (i / 6) * pw;
+      const t = (i / 6) * sc.maxX;
+      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
+      ctx.fillText(t.toFixed(sc.maxX < 10 ? 1 : 0) + ' ' + sc.unitX, x - 14, H - 10);
+    }
+
+    // Plot curve helper
+    function plot(fn, color, width) {
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      for (let i = 0; i <= 400; i++) {
+        const t = (i / 400) * sc.maxX;
+        const x = mapX(t), y = mapY(fn(t));
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    plot(sc.fnA, '#f43f5e', 2.6);
+    plot(sc.fnB, '#10b981', 2.8);
+
+    // Legend
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillStyle = '#fda4af';
+    ctx.fillText('● ' + sc.labelA, padL + 12, 18);
+    ctx.fillStyle = '#6ee7b7';
+    ctx.fillText('● ' + sc.labelB, padL + 460, 18);
+
+    // Hover crosshair
+    if (hoverRatio !== null && hoverRatio >= 0 && hoverRatio <= 1) {
+      const t = hoverRatio * sc.maxX;
+      const vA = sc.fnA(t), vB = sc.fnB(t);
+      const cx = mapX(t);
+      ctx.strokeStyle = 'rgba(34,211,238,0.65)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, H - padB); ctx.stroke();
+      ctx.setLineDash([]);
+      [[vA, '#f43f5e'], [vB, '#10b981']].forEach(([v, c]) => {
+        ctx.beginPath();
+        ctx.arc(cx, mapY(v), 5, 0, Math.PI * 2);
+        ctx.fillStyle = c;
+        ctx.fill();
+      });
+      const dec = sc.unitY === 'V' ? 4 : 2;
+      document.getElementById('scope-readout').innerHTML = `
+        <span>时刻 t = <strong class="c-cyan">${t.toFixed(2)} ${sc.unitX}</strong></span>
+        <span>Rev.A = <strong class="c-red">${vA.toFixed(dec)} ${sc.unitY}</strong></span>
+        <span>Rev.B2 = <strong class="c-green">${vB.toFixed(dec)} ${sc.unitY}</strong></span>
+      `;
+    }
+  }
+
+  function renderScopeMeta() {
+    const sc = SCOPES[curScope];
+    document.getElementById('scope-kpis').innerHTML = sc.kpis.map(k => `
+      <div class="mini-card">
+        <div class="k">${k.k}</div>
+        <div class="v ${k.c}">${k.v}</div>
+        <div class="d">${k.d}</div>
+      </div>
+    `).join('');
+    document.getElementById('scope-readout').textContent = '移动鼠标至示波器波形区即可查看逐点时间与双通道精确读数';
+    drawScope(null);
+  }
+
+  const scopeCanvas = document.getElementById('scope-canvas');
+  scopeCanvas.addEventListener('mousemove', e => {
+    const r = scopeCanvas.getBoundingClientRect();
+    const rx = (e.clientX - r.left) / r.width;
+    const padLFrac = 62 / scopeCanvas.width, padRFrac = 24 / scopeCanvas.width;
+    const ratio = (rx - padLFrac) / (1 - padLFrac - padRFrac);
+    if (ratio >= 0 && ratio <= 1) drawScope(ratio);
+  });
+  scopeCanvas.addEventListener('mouseleave', () => drawScope(null));
+
+  document.querySelectorAll('#scope-selector .pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#scope-selector .pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      curScope = btn.dataset.scope;
+      renderScopeMeta();
+    });
+  });
+
+  /* ==================== 5. TAB 2C: 2D ELECTROSTATIC IMPEDANCE ==================== */
+  const STACKUPS = {
+    jlc3313_tight: {
+      name: 'JLCPCB 4L JLC3313（推荐）', seg: '入口紧耦合段 w=0.20 / s=0.30 mm',
+      h: 0.0994, er: 4.05, zdiff: 82.77, zodd: 41.38, zeven: 46.27, tpd: 5.94, pass: true,
+      errPct: '-8.0%', hPx: 54, sPx: 58,
+      note: '实板 0.20/0.30 mm 紧耦合段在 JLC3313 薄半固化片（h = 0.0994 mm）下差分阻抗 82.77 Ω，100% 落入 USB 2.0 90 Ω ± 10%（81–99 Ω）合规带内，免改板直接投产！'
+    },
+    jlc3313_mcu: {
+      name: 'JLCPCB 4L JLC3313（MCU 段）', seg: 'MCU 入口段 w=0.20 / s=0.60 mm',
+      h: 0.0994, er: 4.05, zdiff: 86.80, zodd: 43.40, zeven: 45.06, tpd: 5.96, pass: true,
+      errPct: '-3.6%', hPx: 54, sPx: 96,
+      note: 'MCU 入口展宽段在 JLC3313 下实测 86.80 Ω（仅偏离 90 Ω 标称 -3.6%），全路径阻抗连续顺滑。'
+    },
+    jlc7628_tight: {
+      name: 'JLCPCB 4L JLC7628（默认厚介质）', seg: '入口紧耦合段 w=0.20 / s=0.30 mm',
+      h: 0.2104, er: 4.40, zdiff: 110.52, zodd: 55.26, zeven: 72.51, tpd: 5.88, pass: false,
+      errPct: '+22.8%', hPx: 108, sPx: 58,
+      note: '若下单时漏选叠层而沿用默认厚介质 JLC7628（h = 0.2104 mm），同一走线差分阻抗暴涨至 110.52 Ω（+22.8% 超出 99 Ω 上限），直接造成高速反射风险——免打板仿真在下单前即可一键纠偏！'
+    }
+  };
+
+  function renderImpedance(key) {
+    const st = STACKUPS[key];
+    const gndY = 212;
+    const cuBotY = gndY - st.hPx;
+    const cuH = 16;
+    const cuW = 48;
+    const cx = 280;
+    const lx = cx - st.sPx / 2 - cuW;
+    const rx = cx + st.sPx / 2;
+
+    document.getElementById('imp-svg').innerHTML = `
+      <rect x="0" y="0" width="560" height="250" fill="#060a12"/>
+      <!-- Air -->
+      <text x="16" y="22" fill="#64789c" font-family="monospace" font-size="11">空气 εr = 1.00 | ${st.name} · ${st.seg}</text>
+      <!-- Soldermask -->
+      <path d="M 30 ${cuBotY} L ${lx - 10} ${cuBotY} L ${lx - 4} ${cuBotY - cuH - 8} L ${lx + cuW + 4} ${cuBotY - cuH - 8} L ${lx + cuW + 10} ${cuBotY} L ${rx - 10} ${cuBotY} L ${rx - 4} ${cuBotY - cuH - 8} L ${rx + cuW + 4} ${cuBotY - cuH - 8} L ${rx + cuW + 10} ${cuBotY} L 530 ${cuBotY} L 530 ${cuBotY + 5} L 30 ${cuBotY + 5} Z" fill="rgba(16,185,129,0.28)" stroke="#10b981" stroke-width="1.3"/>
+      <!-- FR4 Dielectric -->
+      <rect x="30" y="${cuBotY}" width="500" height="${st.hPx}" fill="rgba(180,140,60,0.18)" stroke="rgba(245,158,11,0.4)"/>
+      <!-- Inner1 GND plane -->
+      <rect x="30" y="${gndY}" width="500" height="16" fill="#d97706" stroke="#fbbf24"/>
+      <text x="280" y="${gndY + 12}" text-anchor="middle" fill="#070b14" font-family="monospace" font-size="11" font-weight="700">Inner1 100% 连续无割裂 GND 参考地平面</text>
+      <!-- Electric field flux lines -->
+      ${[-16, 0, 16].map(off => `
+        <line x1="${lx + cuW/2 + off}" y1="${cuBotY}" x2="${lx + cuW/2 + off*1.4}" y2="${gndY}" stroke="rgba(34,211,238,0.45)" stroke-dasharray="3 3"/>
+        <line x1="${rx + cuW/2 + off}" y1="${cuBotY}" x2="${rx + cuW/2 + off*1.4}" y2="${gndY}" stroke="rgba(34,211,238,0.45)" stroke-dasharray="3 3"/>
+      `).join('')}
+      <path d="M ${lx + cuW} ${cuBotY - cuH/2} Q ${cx} ${cuBotY - cuH - 18} ${rx} ${cuBotY - cuH/2}" fill="none" stroke="#22d3ee" stroke-width="1.4" stroke-dasharray="4 3"/>
+      <!-- Copper Traces -->
+      <rect x="${lx}" y="${cuBotY - cuH}" width="${cuW}" height="${cuH}" rx="2" fill="#f59e0b" stroke="#fde68a"/>
+      <rect x="${rx}" y="${cuBotY - cuH}" width="${cuW}" height="${cuH}" rx="2" fill="#f59e0b" stroke="#fde68a"/>
+      <text x="${lx + cuW/2}" y="${cuBotY - 4}" text-anchor="middle" fill="#070b14" font-family="monospace" font-size="11" font-weight="700">D+</text>
+      <text x="${rx + cuW/2}" y="${cuBotY - 4}" text-anchor="middle" fill="#070b14" font-family="monospace" font-size="11" font-weight="700">D-</text>
+      <!-- Dimension callouts -->
+      <text x="48" y="${cuBotY + st.hPx/2 + 4}" fill="#fde68a" font-family="monospace" font-size="11.5">FR-4 h=${st.h} mm · εr=${st.er}</text>
+      <text x="405" y="${cuBotY - cuH - 10}" fill="#6ee7b7" font-family="monospace" font-size="11">绿油阻焊 εr=3.8</text>
+    `;
+
+    // Gauge 70..120 Ohm
+    const pct = Math.max(0, Math.min(100, (st.zdiff - 70) / 50 * 100));
+    const passStart = ((81 - 70) / 50) * 100, passWidth = ((99 - 81) / 50) * 100;
+    document.getElementById('imp-gauge').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;">
+        <span style="font-size:13px;color:var(--muted);">USB 2.0 差分阻抗容差带（90 Ω ± 10% = 81–99 Ω）</span>
+        <span class="sev ${st.pass ? 'ok' : 'err'}">${st.zdiff.toFixed(2)} Ω (${st.errPct}) ${st.pass ? 'PASS' : 'OUT'}</span>
+      </div>
+      <div style="position:relative;height:26px;background:#131d33;border-radius:8px;border:1px solid var(--border);overflow:hidden;">
+        <div style="position:absolute;left:${passStart}%;width:${passWidth}%;top:0;bottom:0;background:rgba(16,185,129,0.22);border-left:1px dashed #10b981;border-right:1px dashed #10b981;"></div>
+        <div style="position:absolute;left:40%;top:0;bottom:0;width:1px;background:rgba(255,255,255,0.35);"></div>
+        <div style="position:absolute;left:calc(${pct}% - 5px);top:2px;bottom:2px;width:10px;border-radius:4px;background:${st.pass ? '#10b981' : '#f43f5e'};box-shadow:0 0 12px ${st.pass ? '#10b981' : '#f43f5e'};"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:4px;">
+        <span>70 Ω</span><span>81 Ω</span><span style="color:var(--text);">90 Ω 标称</span><span>99 Ω</span><span>120 Ω</span>
+      </div>
+    `;
+    document.getElementById('imp-metrics').innerHTML = `
+      <div class="mini-card"><div class="k">差分阻抗 Z<sub>diff</sub></div><div class="v ${st.pass ? 'c-green' : 'c-red'}">${st.zdiff.toFixed(2)} Ω</div></div>
+      <div class="mini-card"><div class="k">奇模 / 偶模阻抗</div><div class="v">${st.zodd} / ${st.zeven} Ω</div></div>
+      <div class="mini-card"><div class="k">传播时延 t<sub>pd</sub></div><div class="v c-cyan">${st.tpd} ps/mm</div></div>
+    `;
+    const cEl = document.getElementById('imp-callout');
+    cEl.className = st.pass ? 'callout' : 'callout warn';
+    cEl.textContent = st.note;
+  }
+  document.querySelectorAll('#stackup-selector .pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#stackup-selector .pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      renderImpedance(btn.dataset.stack);
+    });
+  });
+
+  /* ==================== 6. TAB 3A: A7 FOUR-VENDOR MATRIX ==================== */
+  const VENDORS = [
+    {
+      vendor: 'Google', model: 'Gemini', mode: '原生 Agent 会话（标准工具调用）', elapsed: 3.59, tokens: 0, reasoning: 0,
+      cases: [
+        { id: '01-clean-board', task: '零误报放行', flow: '0 → 放行', dt: 0.42, tok: '原生内联', rid: 'gemini-native-session-case01' },
+        { id: '02-electrical-faults', task: '电气+语义闭环', flow: '13 → 0（副本）', dt: 1.15, tok: '原生内联', rid: 'gemini-native-session-case02' },
+        { id: '03-process-faults', task: 'D1–D7 工艺闭环', flow: '8 → 0（副本）', dt: 1.08, tok: '原生内联', rid: 'gemini-native-session-case03' },
+        { id: '04-kicad-crosscheck', task: 'KiCad 跨工具诊断', flow: '9 项只读诊断', dt: 0.94, tok: '原生内联', rid: 'gemini-native-session-case04' }
+      ]
+    },
+    {
+      vendor: 'Zhipu AI', model: 'GLM-5.4', mode: 'OpenAI 兼容 API（high · 串行 workers=1）', elapsed: 51.70, tokens: 21129, reasoning: 0,
+      cases: [
+        { id: '01-clean-board', task: '零误报放行', flow: '0 → 放行', dt: 4.99, tok: '3,945', rid: 'chatcmpl-c3e6a1a4c7fc48a5...' },
+        { id: '02-electrical-faults', task: '电气+语义闭环', flow: '13 → 0（副本）', dt: 12.25, tok: '6,150', rid: 'chatcmpl-e596aa396f1940c3...' },
+        { id: '03-process-faults', task: 'D1–D7 工艺闭环', flow: '8 → 0（副本）', dt: 24.10, tok: '5,486', rid: 'chatcmpl-1d5974b577694261...' },
+        { id: '04-kicad-crosscheck', task: 'KiCad 跨工具诊断', flow: '9 项只读诊断', dt: 10.35, tok: '5,548', rid: 'chatcmpl-ebb0bfd585ea477d...' }
+      ]
+    },
+    {
+      vendor: 'DeepSeek', model: 'DeepSeek-V4.1-Flash', mode: 'OpenAI 兼容 API（high · 串行 workers=1）', elapsed: 27.61, tokens: 18606, reasoning: 1968,
+      cases: [
+        { id: '01-clean-board', task: '零误报放行', flow: '0 → 放行', dt: 3.21, tok: '2,968 (推 66)', rid: 'chatcmpl-ffea92757c9844be...' },
+        { id: '02-electrical-faults', task: '电气+语义闭环', flow: '13 → 0（副本）', dt: 13.48, tok: '6,651 (推 1,302)', rid: 'chatcmpl-41d765d9a07a4692...' },
+        { id: '03-process-faults', task: 'D1–D7 工艺闭环', flow: '8 → 0（副本）', dt: 7.69, tok: '4,735 (推 291)', rid: 'chatcmpl-f5e3d76fe46345b7...' },
+        { id: '04-kicad-crosscheck', task: 'KiCad 跨工具诊断', flow: '9 项只读诊断', dt: 3.23, tok: '4,252 (推 309)', rid: 'chatcmpl-8651af7791754929...' }
+      ]
+    },
+    {
+      vendor: 'OpenAI', model: 'GPT-6-Astra', mode: 'OpenAI 兼容 API（串行 workers=1）', elapsed: 54.02, tokens: 34200, reasoning: 163,
+      cases: [
+        { id: '01-clean-board', task: '零误报放行', flow: '0 → 放行', dt: 6.30, tok: '7,190', rid: 'resp_02d613ef8c550fb8016b...' },
+        { id: '02-electrical-faults', task: '电气+语义闭环', flow: '13 → 0（副本）', dt: 23.81, tok: '9,799 (推 49)', rid: 'resp_0c390a9cad71f7ff016b...' },
+        { id: '03-process-faults', task: 'D1–D7 工艺闭环', flow: '8 → 0（副本）', dt: 17.95, tok: '8,952 (推 56)', rid: 'resp_05beb284728f89b4016b...' },
+        { id: '04-kicad-crosscheck', task: 'KiCad 跨工具诊断', flow: '9 项只读诊断', dt: 5.96, tok: '8,259 (推 58)', rid: 'resp_027b767416a88586016b...' }
+      ]
+    },
+    {
+      vendor: 'OpenAI', model: 'GPT-6.3-Astra', mode: 'OpenAI 兼容 API（串行 workers=1）', elapsed: 84.99, tokens: 18890, reasoning: 14,
+      cases: [
+        { id: '01-clean-board', task: '零误报放行', flow: '0 → 放行', dt: 7.03, tok: '3,086', rid: 'chatcmpl-2a10dfd88f464a37...' },
+        { id: '02-electrical-faults', task: '电气+语义闭环', flow: '13 → 0（副本）', dt: 37.98, tok: '6,249', rid: 'chatcmpl-c8b22a3e9c624615...' },
+        { id: '03-process-faults', task: 'D1–D7 工艺闭环', flow: '8 → 0（副本）', dt: 33.31, tok: '5,393', rid: 'chatcmpl-90c85be86f9140fb...' },
+        { id: '04-kicad-crosscheck', task: 'KiCad 跨工具诊断', flow: '9 项只读诊断', dt: 6.67, tok: '4,162 (推 14)', rid: 'chatcmpl-1f5f92a0770f43f4...' }
+      ]
+    }
+  ];
+
+  let activeVendorIdx = 1;
+  function renderVendors() {
+    document.getElementById('vendor-cards').innerHTML = VENDORS.map((v, idx) => `
+      <div class="vendor-card ${idx === activeVendorIdx ? 'active' : ''}" data-vidx="${idx}">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>${v.vendor}</strong>
+          <span class="sev ok">4 / 4 PASS</span>
+        </div>
+        <div style="font-family:var(--mono);font-size:13.5px;color:var(--cyan);margin-top:4px;">${v.model}</div>
+        <div style="font-size:11.5px;color:var(--muted);margin-top:3px;">${v.mode}</div>
+        <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;margin-top:8px;color:#cbd5e1;">
+          <span>耗时 ${v.elapsed.toFixed(2)}s</span>
+          <span>${v.tokens ? v.tokens.toLocaleString() + ' tok' : '原生内联'}</span>
+        </div>
+        <div class="case-chips">
+          <div class="chip">01 ✓</div><div class="chip">02 ✓</div><div class="chip">03 ✓</div><div class="chip">04 ✓</div>
+        </div>
+      </div>
+    `).join('');
+    document.querySelectorAll('.vendor-card').forEach(el => {
+      el.addEventListener('click', () => {
+        activeVendorIdx = Number(el.dataset.vidx);
+        renderVendors();
+      });
+    });
+
+    const v = VENDORS[activeVendorIdx];
+    document.getElementById('vendor-detail-tbody').innerHTML = v.cases.map(c => `
+      <tr>
+        <td><span class="code">${c.id}</span></td>
+        <td>${c.task}</td>
+        <td><strong class="c-green">${c.flow}</strong></td>
+        <td><span class="sev ok">7/7 通过</span></td>
+        <td class="c-green">100% 一致</td>
+        <td style="font-family:var(--mono);">${c.dt.toFixed(2)}</td>
+        <td style="font-family:var(--mono);">${c.tok}</td>
+        <td><span class="code">${c.rid}</span></td>
+      </tr>
+    `).join('');
+  }
+
+  /* ==================== 7. TAB 3B: A8 PUBLIC RETROSPECTIVE CHARTS ==================== */
+  function renderA8Charts() {
+    const rows = [
+      { label: 'D6 必改 1:1 实体阻焊中心露孔', pt: 1.0000, lo: 0.9315, hi: 1.0000, ciNote: '52/52 Wilson', col: '#10b981' },
+      { label: 'D6 风险 边侵 1:1 钻孔盘露孔', pt: 1.0000, lo: 0.9244, hi: 1.0000, ciNote: '47/47 Wilson', col: '#34d399' },
+      { label: 'D6 必改 样本未加权 (2/6)', pt: 0.3333, lo: 0.0968, hi: 0.7000, ciNote: 'Wilson·IPW52.6%', col: '#a78bfa' },
+      { label: '风险(RISK) 样本未加权', pt: 0.4286, lo: 0.2447, hi: 0.6345, ciNote: 'Wilson[24.5,63.5]', col: '#22d3ee' },
+      { label: '风险(RISK) 条件 IPW Hájek', pt: 0.2940, lo: 0.0420, hi: 0.7274, ciNote: 'Boot[4.2,72.7]', col: '#38bdf8' },
+      { label: '必改(MUST_FIX) 样本未加权', pt: 0.1739, lo: 0.0698, hi: 0.3714, ciNote: 'Wilson[7.0,37.1]', col: '#f59e0b' },
+      { label: '必改(MUST_FIX) 条件 IPW Hájek', pt: 0.0679, lo: 0.0027, hi: 0.2650, ciNote: 'Boot[0.3,26.5]', col: '#f43f5e' }
+    ];
+    const x0 = 205, x1 = 490;
+    const mx = p => x0 + p * (x1 - x0);
+    let s = `<rect x="0" y="0" width="680" height="335" fill="#060a12"/>`;
+    [0, 0.25, 0.5, 0.75, 1.0].forEach(t => {
+      const gx = mx(t);
+      s += `<line x1="${gx}" y1="22" x2="${gx}" y2="294" stroke="rgba(52,80,126,0.4)" stroke-dasharray="${t === 0.5 ? '4 3' : ''}"/>`;
+      s += `<text x="${gx}" y="314" text-anchor="middle" fill="#64789c" font-family="monospace" font-size="11">${(t*100).toFixed(0)}%</text>`;
+    });
+    rows.forEach((r, idx) => {
+      const y = 40 + idx * 39;
+      const xLo = mx(r.lo), xHi = mx(r.hi), xPt = mx(r.pt);
+      s += `
+        <text x="12" y="${y + 4}" fill="#e2e8f0" font-size="11.5">${r.label}</text>
+        <line x1="${xLo}" y1="${y}" x2="${xHi}" y2="${y}" stroke="${r.col}" stroke-width="3" stroke-linecap="round"/>
+        <line x1="${xLo}" y1="${y-6}" x2="${xLo}" y2="${y+6}" stroke="${r.col}" stroke-width="2"/>
+        <line x1="${xHi}" y1="${y-6}" x2="${xHi}" y2="${y+6}" stroke="${r.col}" stroke-width="2"/>
+        <polygon points="${xPt},${y-7} ${xPt+7},${y} ${xPt},${y+7} ${xPt-7},${y}" fill="${r.col}" stroke="#060a12" stroke-width="1.5"/>
+        <text x="500" y="${y + 4}" fill="${r.col}" font-family="monospace" font-size="11.2" font-weight="700">${(r.pt*100).toFixed(1)}%</text>
+        <text x="546" y="${y + 4}" fill="#64789c" font-family="monospace" font-size="9.2">${r.ciNote}</text>
+      `;
+    });
+    document.getElementById('forest-svg').innerHTML = s;
+
+    const rounds = [
+      { name: '实产真缺陷命中：D6 盘中孔 / E8 1117 / E1 VBAT / E5 CC1', val: 100.0, note: 'D6 必改 52/52 光绘 100% 露孔；首中野生板 1117 纯陶瓷与 STM32 VBAT 悬空', col: '#10b981' },
+      { name: '误报主因 #1：E7 多 PCB 工程跨图错配（占必改 64.8%）', val: 64.8, note: '370/571 条必改来自多板工程读取全部 .esch2（v0.2 绑定目标 PCB 原理图）', col: '#f43f5e' },
+      { name: '误报主因 #2：E5 无尾竖线末行 & 铜圆弧 ARC/POLY（20.0%）', val: 20.0, note: '114/571 条必改中 9/10 抽样为末行漏读或圆弧/负片未解析（v0.2 补齐）', col: '#f59e0b' },
+      { name: '误报主因 #3：E6 T 型异形 POLYGON 焊盘外接框近似（5.8%）', val: 5.8, note: '33/571 条必改源于 SOT-223/MOSFET 异形焊盘近似（v0.2 切真多边形）', col: '#38bdf8' },
+      { name: '设计意图边界：D6 WSON 散热底盘 & D4 0.1 mil 舍入容差', val: 9.4, note: 'D6 零几何误报，仅 WSON 散热盘命名扩展；D4 增设 0.002 mm 容差即可消除', col: '#a78bfa' }
+    ];
+    document.getElementById('rounds-bars').innerHTML = rounds.map(r => `
+      <div style="margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+          <span>${r.name}</span>
+          <span style="font-family:var(--mono);color:${r.col};font-weight:700;">${r.val.toFixed(1)}%</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:${r.val.toFixed(1)}%;background:${r.col};"></div></div>
+        <div style="font-size:11px;color:var(--dim);margin-top:2px;">${r.note}</div>
+      </div>
+    `).join('');
+  }
+
+  /* ==================== 8. TAB 3D/3E: 45-CASE RECALL MATRIX ==================== */
+  const RECALL_CASES = [
+    { id: 'E1-T1', rule: 'E1', tier: 'T1', title: '顶层反馈电阻单点悬空网', v20: true, v21: true, v22: true },
+    { id: 'E1-T2', rule: 'E1', tier: 'T2', title: '底层 180° 翻转悬空+0.1 mil 碎线', v20: true, v21: true, v22: true },
+    { id: 'E1-T3', rule: 'E1', tier: 'T3', title: '板级独立焊盘单点悬空网', v20: true, v21: true, v22: true },
+    { id: 'E2-T1', rule: 'E2', tier: 'T1', title: '顶层器件显式空网 PAD_NET', v20: true, v21: true, v22: true },
+    { id: 'E2-T2', rule: 'E2', tier: 'T2', title: '底层 90° 旋转三极管悬空脚', v20: true, v21: true, v22: true },
+    { id: 'E2-T3', rule: 'E2', tier: 'T3', title: '多脚封装缺失 PAD_NET 隐式空脚', v20: false, v21: true, v22: true },
+    { id: 'E3-T1', rule: 'E3', tier: 'T1', title: '大小写拆网 VCC_3V3 vs vcc_3v3', v20: true, v21: true, v22: true },
+    { id: 'E3-T2', rule: 'E3', tier: 'T2', title: '分隔符拆网 VCC_3V3 vs VCC3V3', v20: true, v21: true, v22: true },
+    { id: 'E3-T3', rule: 'E3', tier: 'T3', title: '板级顶底独立焊盘跨面大小写拆网', v20: true, v21: true, v22: true },
+    { id: 'E4-T1', rule: 'E4', tier: 'T1', title: '顶层无焊盘归属孤立走线', v20: true, v21: true, v22: true },
+    { id: 'E4-T2', rule: 'E4', tier: 'T2', title: '底层孤立铜圆弧 ARC 走线', v20: true, v21: true, v22: true },
+    { id: 'E4-T3', rule: 'E4', tier: 'T3', title: '无焊盘归属孤立实心铜皮 FILL', v20: false, v21: true, v22: true },
+    { id: 'E5-T1', rule: 'E5', tier: 'T1', title: '顶层两焊盘间 1.0 mm 物理断口', v20: true, v21: true, v22: true },
+    { id: 'E5-T2', rule: 'E5', tier: 'T2', title: '底层 90° 旋转焊盘跨层过孔断网', v20: true, v21: true, v22: true },
+    { id: 'E5-T3', rule: 'E5', tier: 'T3', title: '4 层内电层 10 mil 分割槽断网', v20: true, v21: true, v22: true },
+    { id: 'E6-T1', rule: 'E6', tier: 'T1', title: '顶层异网走线十字交叉短路', v20: true, v21: true, v22: true },
+    { id: 'E6-T2', rule: 'E6', tier: 'T2', title: '底层 270° 旋转焊盘与 ARC 短路', v20: true, v21: true, v22: true },
+    { id: 'E6-T3', rule: 'E6', tier: 'T3', title: '90° 旋转 T 型 POLYGON 焊盘短路', v20: true, v21: true, v22: true },
+    { id: 'E9-T1', rule: 'E9', tier: 'T1', title: '0805 电容 C90 两端同接 GND 自短接', v20: false, v21: false, v22: true },
+    { id: 'E9-T2', rule: 'E9', tier: 'T2', title: '底层 90° 电阻 R90 同接 VCC_3V3 自短接', v20: false, v21: false, v22: true },
+    { id: 'E9-T3', rule: 'E9', tier: 'T3', title: '双端二极管 D90 自动网名 $1N901 自短接', v20: false, v21: false, v22: true },
+    { id: 'D1-T1', rule: 'D1', tier: 'T1', title: '过孔钻孔 0.102 mm (< 0.15 mm)', v20: true, v21: true, v22: true },
+    { id: 'D1-T2', rule: 'D1', tier: 'T2', title: '过孔钻孔 0.178 mm (< 0.20 mm)', v20: true, v21: true, v22: true },
+    { id: 'D1-T3', rule: 'D1', tier: 'T3', title: '通孔焊盘微钻孔 0.120 mm', v20: false, v21: true, v22: true },
+    { id: 'D2-T1', rule: 'D2', tier: 'T1', title: '过孔单边孔环 0.051 mm (< 0.075)', v20: true, v21: true, v22: true },
+    { id: 'D2-T2', rule: 'D2', tier: 'T2', title: '圆通孔焊盘孔环 0.102 mm (< 0.13)', v20: true, v21: true, v22: true },
+    { id: 'D2-T3', rule: 'D2', tier: 'T3', title: '长槽 SLOT 通孔焊盘端头 0.051 破环', v20: false, v21: true, v22: true },
+    { id: 'D3-T1', rule: 'D3', tier: 'T1', title: '顶层细线 0.070 mm (< 0.09 mm)', v20: true, v21: true, v22: true },
+    { id: 'D3-T2', rule: 'D3', tier: 'T2', title: '底层铜圆弧 ARC 线宽 0.109 mm', v20: true, v21: true, v22: true },
+    { id: 'D3-T3', rule: 'D3', tier: 'T3', title: '铜层 POLY 多段线宽 0.076 mm', v20: true, v21: true, v22: true },
+    { id: 'D4-T1', rule: 'D4', tier: 'T1', title: '顶层走线距直边板框 0.102 mm', v20: true, v21: true, v22: true },
+    { id: 'D4-T2', rule: 'D4', tier: 'T2', title: '底层 45° 焊盘距圆角板框 0.24 mm', v20: true, v21: true, v22: true },
+    { id: 'D4-T3', rule: 'D4', tier: 'T3', title: '实心铜皮 FILL 距板边 0.051 mm', v20: false, v21: true, v22: true },
+    { id: 'D5-T1', rule: 'D5', tier: 'T1', title: '顶层丝印直线横穿 U1.1 焊盘', v20: true, v21: true, v22: true },
+    { id: 'D5-T2', rule: 'D5', tier: 'T2', title: '底层 90° 旋转封装丝印压焊盘', v20: true, v21: true, v22: true },
+    { id: 'D5-T3', rule: 'D5', tier: 'T3', title: '顶层圆弧 ARC 丝印弧顶扫压焊盘', v20: false, v21: true, v22: true },
+    { id: 'D6-T1', rule: 'D6', tier: 'T1', title: '0.305 mm 过孔直落常规贴片焊盘', v20: true, v21: true, v22: true },
+    { id: 'D6-T2', rule: 'D6', tier: 'T2', title: '底层 90° 自定义 4 mil 外扩阻焊桥', v20: true, v21: true, v22: true },
+    { id: 'D6-T3', rule: 'D6', tier: 'T3', title: '细间距焊盘与相邻未赋网空脚阻焊桥', v20: false, v21: true, v22: true },
+    { id: 'D8-T1', rule: 'D8', tier: 'T1', title: '顶层铜字「5V」落入铺铜挖空铜皮', v20: false, v21: false, v22: true },
+    { id: 'D8-T2', rule: 'D8', tier: 'T2', title: '底层 90° 铜字「VCC」碰撞信号走线', v20: false, v21: false, v22: true },
+    { id: 'D8-T3', rule: 'D8', tier: 'T3', title: '叠堆铜字「VIN」压盖 U1.1 焊盘', v20: false, v21: false, v22: true },
+    { id: 'D9-T1', rule: 'D9', tier: 'T1', title: 'SPI_CLK 顶层直穿 4 脚晶振 Y90 底部', v20: false, v21: false, v22: true },
+    { id: 'D9-T2', rule: 'D9', tier: 'T2', title: '45° 晶振 Y91 本体下方打入异网过孔', v20: false, v21: false, v22: true },
+    { id: 'D9-T3', rule: 'D9', tier: 'T3', title: '2L 晶振 X92 背面 ARC 穿线(GND 豁免)', v20: false, v21: false, v22: true }
+  ];
+
+  let curRecallTier = 'ALL';
+  let curRecallCat = 'ALL';
+
+  function renderRecallMatrix() {
+    const grid = document.getElementById('recall-matrix-grid');
+    if (!grid) return;
+    const list = RECALL_CASES.filter(c => {
+      if (curRecallTier !== 'ALL' && c.tier !== curRecallTier) return false;
+      if (curRecallCat === 'E' && !c.rule.startsWith('E')) return false;
+      if (curRecallCat === 'D' && !c.rule.startsWith('D')) return false;
+      if (curRecallCat === 'NEW_V022' && c.v21) return false;
+      return true;
+    });
+    grid.innerHTML = list.map(c => {
+      const isNewV22 = !c.v21 && c.v22;
+      const upgraded = (!c.v20 && c.v21) || isNewV22;
+      const borderCol = isNewV22 ? 'rgba(34,211,238,0.8)' : (upgraded ? 'rgba(16,185,129,0.75)' : 'var(--border)');
+      const bg = isNewV22 ? 'rgba(34,211,238,0.09)' : (upgraded ? 'rgba(16,185,129,0.09)' : 'var(--surface-2)');
+      return `
+        <div style="background:${bg};border:1px solid ${borderCol};border-radius:10px;padding:9px 11px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+            <span class="code">${c.id}</span>
+            <span style="font-family:var(--mono);font-size:10.5px;">
+              <span class="${c.v21 ? 'c-cyan' : 'c-red'}">v0.2.1:${c.v21 ? 'TP' : 'FN'}</span>
+              →
+              <span class="c-green"><strong>v0.2.2:${c.v22 ? 'TP' : 'FN'}</strong></span>
+            </span>
+          </div>
+          <div style="font-size:12px;color:${upgraded ? '#dcfce7' : 'var(--muted)'};">${c.title}</div>
+        </div>
+      `;
+    }).join('');
+  }
+  document.querySelectorAll('#recall-tier-filter .pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#recall-tier-filter .pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      curRecallTier = btn.dataset.tier;
+      renderRecallMatrix();
+    });
+  });
+  document.querySelectorAll('#recall-cat-filter .pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#recall-cat-filter .pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      curRecallCat = btn.dataset.cat;
+      renderRecallMatrix();
+    });
+  });
+
+  /* Init all */
+  renderTab1();
+  renderDisasterStage('copper_text');
+  renderIrdrop('V');
+  renderScopeMeta();
+  renderImpedance('jlc3313_tight');
+  renderVendors();
+  renderA8Charts();
+  renderRecallMatrix();
+})();
+</script>
+</body>
+</html>
