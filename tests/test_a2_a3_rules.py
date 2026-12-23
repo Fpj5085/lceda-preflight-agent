@@ -6,6 +6,12 @@ from pathlib import Path
 
 from preflight.board import Board, load_board
 from preflight.rules.electrical import run_electrical
+from preflight.schematic import (
+    is_high_esr_cap_text,
+    load_schematic,
+    parse_capacitance_uf,
+    parse_resistance_ohm,
+)
 
 
 def _rec(rtype, rid, body, ticket=1):
@@ -223,6 +229,394 @@ class PourAndFillShortTests(unittest.TestCase):
         ep2 = Path(tmp.name) / "spoke.epcb2"
         ep2.write_text("\n".join([*base_lines, poured_with_spoke]) + "\n", encoding="utf-8")
         self.assertEqual([f for f in run_electrical(load_board(ep2)) if f["rule"] == "E5"], [])
+
+
+class SchematicE7AndSemanticsE8Tests(unittest.TestCase):
+    def _write_esch2(self, root: Path, lines: list[str]) -> Path:
+        p = root / "sch" / "Schematic1" / "P1.esch2"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return p
+
+    def test_value_parsers_capacitance_resistance_and_esr(self):
+        self.assertAlmostEqual(parse_capacitance_uf("100nF"), 0.1)
+        self.assertAlmostEqual(parse_capacitance_uf("22uF"), 22.0)
+        self.assertAlmostEqual(parse_capacitance_uf("4u7"), 4.7)
+        self.assertAlmostEqual(parse_capacitance_uf("4700pF"), 0.0047)
+        self.assertAlmostEqual(parse_capacitance_uf("CL32B226KAJNNNE", allow_eia=True), 22.0)
+        self.assertAlmostEqual(parse_resistance_ohm("0.5Ω"), 0.5)
+        self.assertAlmostEqual(parse_resistance_ohm("1R0"), 1.0)
+        self.assertAlmostEqual(parse_resistance_ohm("10kΩ"), 10000.0)
+        self.assertAlmostEqual(parse_resistance_ohm("100MΩ"), 100_000_000.0)
+        self.assertAlmostEqual(parse_resistance_ohm("1M5"), 1_500_000.0)
+        self.assertAlmostEqual(parse_resistance_ohm("10mΩ"), 0.01)
+        self.assertAlmostEqual(parse_resistance_ohm("10m0"), 0.01)
+        self.assertTrue(is_high_esr_cap_text("22uF Tantalum Case-A"))
+        self.assertFalse(is_high_esr_cap_text("10uF 0805 X5R MLCC"))
+
+    def test_e7_floating_pin_nc_exemption_and_pcb_netlist_crosscheck(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+
+        # 构造带旋转+镜像器件、匿名连线、未标 NC 悬空脚、已标 NO_CONNECT 悬空脚及网表错连的工程
+        sch_lines = [
+            _rec("DOCHEAD", None, {"docType": "SYMBOL", "uuid": "sym3"}),
+            _rec("META", "META", {"title": "IC3", "docType": 2}),
+            _rec("PART", "IC3.1", {"title": "IC3.1"}),
+            _rec("PIN", "p1", {"partId": "IC3.1", "x": -20, "y": 0}),
+            _rec("ATTR", "p1n", {"parentId": "p1", "key": "Pin Name", "value": "VCC"}),
+            _rec("ATTR", "p1m", {"parentId": "p1", "key": "Pin Number", "value": "1"}),
+            _rec("PIN", "p2", {"partId": "IC3.1", "x": 20, "y": 10}),
+            _rec("ATTR", "p2n", {"parentId": "p2", "key": "Pin Name", "value": "EN_FLOAT"}),
+            _rec("ATTR", "p2m", {"parentId": "p2", "key": "Pin Number", "value": "2"}),
+            _rec("PIN", "p3", {"partId": "IC3.1", "x": 20, "y": -10}),
+            _rec("ATTR", "p3n", {"parentId": "p3", "key": "Pin Name", "value": "AUX_NC"}),
+            _rec("ATTR", "p3m", {"parentId": "p3", "key": "Pin Number", "value": "3"}),
+            _rec("DOCHEAD", None, {"docType": "SCH_PAGE", "uuid": "page1"}),
+            _rec("COMPONENT", "cu1", {"partId": "IC3.1", "x": 100, "y": 100, "rotation": 0, "isMirror": False}),
+            _rec("ATTR", "cu1_s", {"parentId": "cu1", "key": "Symbol", "value": "sym3"}),
+            _rec("ATTR", "cu1_r", {"parentId": "cu1", "key": "Designator", "value": "U1"}),
+            # p3 显式标 NO_CONNECT -> 不应报悬空；p2 未标且未连 -> 必报 E7 风险
+            _rec("ATTR", "cu1_p3_nc", {"parentId": "cu1-p3", "key": "NO_CONNECT", "value": "yes"}),
+            _rec("WIRE", "w1", {"zIndex": 1}),
+            _rec("ATTR", "w1n", {"parentId": "w1", "key": "NET", "value": "VCC_3V3"}),
+            _rec("LINE", "l1", {"startX": 60, "startY": 100, "endX": 80, "endY": 100, "lineGroup": "w1"}),
+        ]
+        self._write_esch2(root, sch_lines)
+        sch = load_schematic(root)
+        self.assertIsNotNone(sch)
+
+        # 纯原理图级检查（无 PCB 元件与焊盘）：必须明确标注"纯原理图级，无对应 PCB 焊盘坐标"
+        pure_findings = [f for f in run_electrical(Board(pcb_uuid=None), schematic=sch) if f["rule"] == "E7"]
+        self.assertEqual(len(pure_findings), 1)
+        self.assertEqual((pure_findings[0]["severity"], pure_findings[0]["refs"], pure_findings[0]["at_mm"]),
+                         ("风险", ["U1"], None))
+        self.assertIn("纯原理图级", pure_findings[0]["message"])
+
+        # 再建 PCB：故意把 U1.1 错接到 GND（原理图为 VCC_3V3）-> 必报 E7 必改（图板网表不一致）并附焊盘坐标
+        pcb_lines = [
+            _rec("DOCHEAD", None, {"docType": "FOOTPRINT", "uuid": "fp3"}),
+            _rec("PAD", "e1", {"num": "1", "layerId": 1, "centerX": -50, "centerY": 0, "defaultPad": {"width": 30, "height": 30, "padType": "RECT"}}),
+            _rec("PAD", "e2", {"num": "2", "layerId": 1, "centerX": 50, "centerY": 20, "defaultPad": {"width": 30, "height": 30, "padType": "RECT"}}),
+            _rec("PAD", "e3", {"num": "3", "layerId": 1, "centerX": 50, "centerY": -20, "defaultPad": {"width": 30, "height": 30, "padType": "RECT"}}),
+            _rec("DOCHEAD", None, {"docType": "PCB", "uuid": "pcb1"}),
+            _rec("LAYER", '["LAYER",1]', {"layerType": "TOP", "layerName": "Top Layer", "use": True}),
+            _rec("LAYER", '["LAYER",11]', {"layerType": "OUTLINE", "layerName": "Outline", "use": True}),
+            _rec("POLY", "o1", {"layerId": 11, "path": [0, 0, "L", 1000, 0, 1000, 1000, 0, 1000, 0, 0]}),
+            _rec("COMPONENT", "pc1", {"layerId": 1, "x": 500, "y": 500, "angle": 0}),
+            _rec("ATTR", "pa1", {"parentId": "pc1", "key": "Designator", "value": "U1"}),
+            _rec("ATTR", "pa2", {"parentId": "pc1", "key": "Footprint", "value": "fp3"}),
+            _rec("PAD_NET", '["PAD_NET","pc1","1","e1"]', {"padNet": "GND"}),
+            _rec("PAD_NET", '["PAD_NET","pc1","2","e2"]', {"padNet": ""}),
+            _rec("PAD_NET", '["PAD_NET","pc1","3","e3"]', {"padNet": ""}),
+        ]
+        ep = root / "pcb" / "P.epcb2"
+        ep.parent.mkdir(parents=True, exist_ok=True)
+        ep.write_text("\n".join(pcb_lines) + "\n", encoding="utf-8")
+        board = load_board(ep)
+        e7_all = [f for f in run_electrical(board) if f["rule"] == "E7"]
+        sevs = {(f["severity"], tuple(f["nets"])) for f in e7_all}
+        self.assertIn(("必改", ("VCC_3V3", "GND")), sevs)
+        self.assertIn(("风险", ()), sevs)
+        self.assertTrue(all(f["at_mm"] is not None for f in e7_all))
+
+    def test_e8_1117_mlcc_vs_tantalum_and_usbc_vbus_surge_cap(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+
+        def _make_sch(ldo_cap_val: str, vbus_cap_val: str):
+            lines = [
+                _rec("DOCHEAD", None, {"docType": "SYMBOL", "uuid": "s_usbc"}),
+                _rec("META", "META", {"title": "TYPE-C-31-M-12", "docType": 2}),
+                _rec("PIN", "u1", {"partId": "U", "x": 20, "y": 10}),
+                _rec("ATTR", "u1n", {"parentId": "u1", "key": "Pin Name", "value": "VBUS"}),
+                _rec("ATTR", "u1m", {"parentId": "u1", "key": "Pin Number", "value": "A4B9"}),
+                _rec("PIN", "u2", {"partId": "U", "x": 20, "y": 0}),
+                _rec("ATTR", "u2n", {"parentId": "u2", "key": "Pin Name", "value": "CC1"}),
+                _rec("ATTR", "u2m", {"parentId": "u2", "key": "Pin Number", "value": "A5"}),
+                _rec("PIN", "u3", {"partId": "U", "x": 20, "y": -10}),
+                _rec("ATTR", "u3n", {"parentId": "u3", "key": "Pin Name", "value": "GND"}),
+                _rec("ATTR", "u3m", {"parentId": "u3", "key": "Pin Number", "value": "A1B12"}),
+                _rec("DOCHEAD", None, {"docType": "SYMBOL", "uuid": "s_ldo"}),
+                _rec("META", "META", {"title": "AMS1117-3.3", "docType": 2}),
+                _rec("PIN", "l1", {"partId": "L", "x": 0, "y": -20}),
+                _rec("ATTR", "l1n", {"parentId": "l1", "key": "Pin Name", "value": "GND"}),
+                _rec("ATTR", "l1m", {"parentId": "l1", "key": "Pin Number", "value": "1"}),
+                _rec("PIN", "l2", {"partId": "L", "x": 20, "y": 0}),
+                _rec("ATTR", "l2n", {"parentId": "l2", "key": "Pin Name", "value": "VOUT"}),
+                _rec("ATTR", "l2m", {"parentId": "l2", "key": "Pin Number", "value": "2"}),
+                _rec("PIN", "l3", {"partId": "L", "x": -20, "y": 0}),
+                _rec("ATTR", "l3n", {"parentId": "l3", "key": "Pin Name", "value": "VIN"}),
+                _rec("ATTR", "l3m", {"parentId": "l3", "key": "Pin Number", "value": "3"}),
+                _rec("DOCHEAD", None, {"docType": "SYMBOL", "uuid": "s_cap"}),
+                _rec("META", "META", {"title": "CAP", "docType": 2}),
+                _rec("PIN", "c1", {"partId": "C", "x": -10, "y": 0}),
+                _rec("ATTR", "c1n", {"parentId": "c1", "key": "Pin Name", "value": "1"}),
+                _rec("ATTR", "c1m", {"parentId": "c1", "key": "Pin Number", "value": "1"}),
+                _rec("PIN", "c2", {"partId": "C", "x": 10, "y": 0}),
+                _rec("ATTR", "c2n", {"parentId": "c2", "key": "Pin Name", "value": "2"}),
+                _rec("ATTR", "c2m", {"parentId": "c2", "key": "Pin Number", "value": "2"}),
+                _rec("DOCHEAD", None, {"docType": "SCH_PAGE", "uuid": "pg1"}),
+                _rec("COMPONENT", "j1", {"partId": "U", "x": 100, "y": 100}),
+                _rec("ATTR", "j1s", {"parentId": "j1", "key": "Symbol", "value": "s_usbc"}),
+                _rec("ATTR", "j1r", {"parentId": "j1", "key": "Designator", "value": "J1"}),
+                _rec("ATTR", "j1p", {"parentId": "j1", "key": "Manufacturer Part", "value": "TYPE-C-31-M-12"}),
+                _rec("ATTR", "j1_cc", {"parentId": "j1-u2", "key": "NO_CONNECT", "value": "yes"}),
+                _rec("COMPONENT", "u1", {"partId": "L", "x": 220, "y": 110}),
+                _rec("ATTR", "u1s", {"parentId": "u1", "key": "Symbol", "value": "s_ldo"}),
+                _rec("ATTR", "u1r", {"parentId": "u1", "key": "Designator", "value": "U1"}),
+                _rec("ATTR", "u1v", {"parentId": "u1", "key": "Value", "value": "AMS1117-3.3"}),
+                _rec("COMPONENT", "cv1", {"partId": "C", "x": 160, "y": 110}),
+                _rec("ATTR", "cv1s", {"parentId": "cv1", "key": "Symbol", "value": "s_cap"}),
+                _rec("ATTR", "cv1r", {"parentId": "cv1", "key": "Designator", "value": "C1"}),
+                _rec("ATTR", "cv1v", {"parentId": "cv1", "key": "Value", "value": vbus_cap_val}),
+                _rec("COMPONENT", "co1", {"partId": "C", "x": 280, "y": 110}),
+                _rec("ATTR", "co1s", {"parentId": "co1", "key": "Symbol", "value": "s_cap"}),
+                _rec("ATTR", "co1r", {"parentId": "co1", "key": "Designator", "value": "C2"}),
+                _rec("ATTR", "co1v", {"parentId": "co1", "key": "Value", "value": ldo_cap_val}),
+                _rec("WIRE", "wv", {"zIndex": 1}),
+                _rec("ATTR", "wvn", {"parentId": "wv", "key": "NET", "value": "VBUS"}),
+                _rec("LINE", "lv1", {"startX": 120, "startY": 110, "endX": 150, "endY": 110, "lineGroup": "wv"}),
+                _rec("LINE", "lv2", {"startX": 150, "startY": 110, "endX": 150, "endY": 130, "lineGroup": "wv"}),
+                _rec("LINE", "lv3", {"startX": 150, "startY": 130, "endX": 200, "endY": 130, "lineGroup": "wv"}),
+                _rec("LINE", "lv4", {"startX": 200, "startY": 130, "endX": 200, "endY": 110, "lineGroup": "wv"}),
+                _rec("WIRE", "wo", {"zIndex": 2}),
+                _rec("ATTR", "won", {"parentId": "wo", "key": "NET", "value": "VCC_3V3"}),
+                _rec("LINE", "lo1", {"startX": 240, "startY": 110, "endX": 270, "endY": 110, "lineGroup": "wo"}),
+                _rec("WIRE", "wg", {"zIndex": 3}),
+                _rec("ATTR", "wgn", {"parentId": "wg", "key": "NET", "value": "GND"}),
+                _rec("LINE", "lg1", {"startX": 120, "startY": 90, "endX": 170, "endY": 90, "lineGroup": "wg"}),
+                _rec("LINE", "lg2", {"startX": 170, "startY": 90, "endX": 170, "endY": 110, "lineGroup": "wg"}),
+                _rec("LINE", "lg3", {"startX": 170, "startY": 90, "endX": 220, "endY": 90, "lineGroup": "wg"}),
+                _rec("LINE", "lg4", {"startX": 220, "startY": 90, "endX": 290, "endY": 90, "lineGroup": "wg"}),
+                _rec("LINE", "lg5", {"startX": 290, "startY": 90, "endX": 290, "endY": 110, "lineGroup": "wg"}),
+            ]
+            self._write_esch2(root, lines)
+            return load_schematic(root)
+
+        # 正例：1117 仅挂 10uF MLCC + Type-C VBUS 直挂 22uF -> 检出 2 条 E8（且纯原理图级明确标注）
+        sch_bad = _make_sch("10uF 0805 MLCC", "22uF")
+        e8_bad = [f for f in run_electrical(Board(pcb_uuid=None), schematic=sch_bad) if f["rule"] == "E8"]
+        self.assertEqual(len(e8_bad), 2)
+        self.assertTrue(all(f["severity"] == "风险" and "纯原理图级" in f["message"] for f in e8_bad))
+
+        # 反例：1117 输出挂 22uF 钽电容 + Type-C VBUS 挂 10uF（≤ 10.5 µF） -> 0 误报
+        sch_ok = _make_sch("22uF Tantalum Case-A", "10uF")
+        e8_ok = [f for f in run_electrical(Board(pcb_uuid=None), schematic=sch_ok) if f["rule"] == "E8"]
+        self.assertEqual(e8_ok, [])
+
+    def test_e8_1117_damping_resistor_and_tlv1117lv_exemption(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        # 1) TLV1117LV 现代陶瓷稳定型 1117 接纯 10uF MLCC -> 0 误报
+        lines_tlv = [
+            _rec("DOCHEAD", None, {"docType": "SYMBOL", "uuid": "s_ldo"}),
+            _rec("PIN", "l1", {"partId": "L", "x": 0, "y": -20}),
+            _rec("ATTR", "l1m", {"parentId": "l1", "key": "Pin Number", "value": "1"}),
+            _rec("PIN", "l2", {"partId": "L", "x": 20, "y": 0}),
+            _rec("ATTR", "l2n", {"parentId": "l2", "key": "Pin Name", "value": "VOUT"}),
+            _rec("ATTR", "l2m", {"parentId": "l2", "key": "Pin Number", "value": "2"}),
+            _rec("DOCHEAD", None, {"docType": "SYMBOL", "uuid": "s_2p"}),
+            _rec("PIN", "p1", {"partId": "P", "x": -10, "y": 0}),
+            _rec("ATTR", "p1m", {"parentId": "p1", "key": "Pin Number", "value": "1"}),
+            _rec("PIN", "p2", {"partId": "P", "x": 10, "y": 0}),
+            _rec("ATTR", "p2m", {"parentId": "p2", "key": "Pin Number", "value": "2"}),
+            _rec("DOCHEAD", None, {"docType": "SCH_PAGE", "uuid": "pg"}),
+            _rec("COMPONENT", "u1", {"partId": "L", "x": 100, "y": 100}),
+            _rec("ATTR", "u1s", {"parentId": "u1", "key": "Symbol", "value": "s_ldo"}),
+            _rec("ATTR", "u1r", {"parentId": "u1", "key": "Designator", "value": "U1"}),
+            _rec("ATTR", "u1v", {"parentId": "u1", "key": "Value", "value": "TLV1117LV33DCYR"}),
+            _rec("ATTR", "u1_nc", {"parentId": "u1-l1", "key": "NO_CONNECT", "value": "yes"}),
+            _rec("COMPONENT", "c1", {"partId": "P", "x": 160, "y": 100}),
+            _rec("ATTR", "c1s", {"parentId": "c1", "key": "Symbol", "value": "s_2p"}),
+            _rec("ATTR", "c1r", {"parentId": "c1", "key": "Designator", "value": "C1"}),
+            _rec("ATTR", "c1v", {"parentId": "c1", "key": "Value", "value": "10uF MLCC"}),
+            _rec("WIRE", "w1", {"zIndex": 1}),
+            _rec("ATTR", "w1n", {"parentId": "w1", "key": "NET", "value": "V3V3"}),
+            _rec("LINE", "ln1", {"startX": 120, "startY": 100, "endX": 150, "endY": 100, "lineGroup": "w1"}),
+            _rec("WIRE", "w2", {"zIndex": 2}),
+            _rec("ATTR", "w2n", {"parentId": "w2", "key": "NET", "value": "GND"}),
+            _rec("LINE", "ln2", {"startX": 170, "startY": 100, "endX": 190, "endY": 100, "lineGroup": "w2"}),
+        ]
+        self._write_esch2(root, lines_tlv)
+        self.assertEqual([f for f in run_electrical(Board(pcb_uuid=None), schematic=load_schematic(root)) if f["rule"] == "E8"], [])
+
+        # 2) AMS1117 输出串联 1Ω 阻尼电阻 R1 再接陶瓷电容 C1 -> 满足等效 ESR 阻尼，0 误报
+        lines_rc = [
+            *lines_tlv[:26],
+            _rec("ATTR", "u1v2", {"parentId": "u1", "key": "Value", "value": "AMS1117-3.3"}),
+            _rec("ATTR", "u1_nc", {"parentId": "u1-l1", "key": "NO_CONNECT", "value": "yes"}),
+            _rec("COMPONENT", "r1", {"partId": "P", "x": 150, "y": 100}),
+            _rec("ATTR", "r1s", {"parentId": "r1", "key": "Symbol", "value": "s_2p"}),
+            _rec("ATTR", "r1r", {"parentId": "r1", "key": "Designator", "value": "R1"}),
+            _rec("ATTR", "r1v", {"parentId": "r1", "key": "Value", "value": "1R0"}),
+            _rec("COMPONENT", "c1", {"partId": "P", "x": 200, "y": 100}),
+            _rec("ATTR", "c1s", {"parentId": "c1", "key": "Symbol", "value": "s_2p"}),
+            _rec("ATTR", "c1r", {"parentId": "c1", "key": "Designator", "value": "C1"}),
+            _rec("ATTR", "c1v", {"parentId": "c1", "key": "Value", "value": "10uF MLCC"}),
+            _rec("WIRE", "w1", {"zIndex": 1}),
+            _rec("ATTR", "w1n", {"parentId": "w1", "key": "NET", "value": "V3V3"}),
+            _rec("LINE", "ln1", {"startX": 120, "startY": 100, "endX": 140, "endY": 100, "lineGroup": "w1"}),
+            _rec("WIRE", "w2", {"zIndex": 2}),
+            _rec("ATTR", "w2n", {"parentId": "w2", "key": "NET", "value": "V3V3_DAMP"}),
+            _rec("LINE", "ln2", {"startX": 160, "startY": 100, "endX": 190, "endY": 100, "lineGroup": "w2"}),
+            _rec("WIRE", "w3", {"zIndex": 3}),
+            _rec("ATTR", "w3n", {"parentId": "w3", "key": "NET", "value": "GND"}),
+            _rec("LINE", "ln3", {"startX": 210, "startY": 100, "endX": 230, "endY": 100, "lineGroup": "w3"}),
+        ]
+        self._write_esch2(root, lines_rc)
+        self.assertEqual([f for f in run_electrical(Board(pcb_uuid=None), schematic=load_schematic(root)) if f["rule"] == "E8"], [])
+
+        # 3) Astra P1-08 & P1-09 反例：100MΩ 绝不可被误算为 0.1Ω 阻尼电阻；1Ω 接 100pF 到非地信号网也绝不可误豁免 1117
+        lines_100m = [ln if '"1R0"' not in ln else _rec("ATTR", "r1v", {"parentId": "r1", "key": "Value", "value": "100MΩ"}) for ln in lines_rc]
+        self._write_esch2(root, lines_100m)
+        self.assertEqual(len([f for f in run_electrical(Board(pcb_uuid=None), schematic=load_schematic(root)) if f["rule"] == "E8"]), 1)
+
+        lines_sig_rc = [
+            ln if '"10uF MLCC"' not in ln and '"GND"' not in ln else (
+                _rec("ATTR", "c1v", {"parentId": "c1", "key": "Value", "value": "100pF"})
+                if '"10uF MLCC"' in ln
+                else _rec("ATTR", "w3n", {"parentId": "w3", "key": "NET", "value": "OTHER_SIGNAL"})
+            )
+            for ln in lines_rc
+        ]
+        self._write_esch2(root, lines_sig_rc)
+        self.assertEqual(len([f for f in run_electrical(Board(pcb_uuid=None), schematic=load_schematic(root)) if f["rule"] == "E8"]), 1)
+
+    def test_e8_usbc_zero_ohm_jumper_counted_and_non_ground_cap_ignored(self):
+        # Astra P1-09：VBUS 经 0Ω 跳线电阻直挂 22uF 到 GND 必须计入；挂在 VBUS 与非地信号之间的耦合电容不误计入
+        b = Board(
+            pcb_uuid="p-usbc",
+            components=[
+                {"id": "j1", "ref": "J1", "value": "TYPE-C-16P", "x_mm": 5.0, "y_mm": 5.0},
+                {"id": "r0", "ref": "R1", "value": "0R", "x_mm": 8.0, "y_mm": 5.0},
+                {"id": "cb", "ref": "C1", "value": "22uF", "x_mm": 11.0, "y_mm": 5.0},
+                {"id": "cc", "ref": "C2", "value": "22uF", "x_mm": 14.0, "y_mm": 5.0},
+            ],
+            pad_nets=[
+                {"component": "j1", "ref": "J1", "pad": "A4B9", "net": "VBUS"},
+                {"component": "j1", "ref": "J1", "pad": "A5", "net": "CC1"},
+                {"component": "j1", "ref": "J1", "pad": "A1B12", "net": "GND"},
+                {"component": "r0", "ref": "R1", "pad": "1", "net": "VBUS"},
+                {"component": "r0", "ref": "R1", "pad": "2", "net": "VBUS_AFTER_0R"},
+                {"component": "cb", "ref": "C1", "pad": "1", "net": "VBUS_AFTER_0R"},
+                {"component": "cb", "ref": "C1", "pad": "2", "net": "GND"},
+                {"component": "cc", "ref": "C2", "pad": "1", "net": "VBUS"},
+                {"component": "cc", "ref": "C2", "pad": "2", "net": "BOOT_SW_NODE"},
+            ],
+        )
+        e8 = [f for f in run_electrical(b) if f["rule"] == "E8"]
+        self.assertEqual(len(e8), 1)
+        self.assertIn("22 μF", e8[0]["message"])
+        self.assertIn("C1", e8[0]["refs"])
+        self.assertNotIn("C2", e8[0]["refs"])
+
+    def test_e7_multi_unit_designators_conflicting_wire_nets_and_bus_warning(self):
+        # Astra P1-06 & P1-07：多单元器件（U1.1 + SubPartName / U1B 字母后缀 + isMirror="false" 字符串）归并至 PCB U1；同线多网名冲突报 E7 必改；BUS 发出提示
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        sch_lines = [
+            _rec("DOCHEAD", None, {"docType": "SYMBOL", "uuid": "sym_op2"}),
+            _rec("META", "META", {"title": "DUAL_OPAMP", "docType": 2}),
+            _rec("PART", "op_a", {"title": "DUAL_OPAMP.1"}),
+            _rec("PART", "op_b", {"title": "DUAL_OPAMP.2"}),
+            _rec("PIN", "pa1", {"partId": "op_a", "x": 20, "y": 10}),
+            _rec("ATTR", "pa1m", {"parentId": "pa1", "key": "Pin Number", "value": "1"}),
+            _rec("PIN", "pb1", {"partId": "op_b", "x": 20, "y": 10}),
+            _rec("ATTR", "pb1m", {"parentId": "pb1", "key": "Pin Number", "value": "7"}),
+            _rec("DOCHEAD", None, {"docType": "SCH_PAGE", "uuid": "pg_m"}),
+            _rec("BUS", "bus1", {"path": [0, 0, 100, 0]}),
+            # 单元 1：仅靠 SubPartName（无匹配 partId）且位号为 U1.1，isMirror 为字符串 "false"
+            _rec("COMPONENT", "cu_a", {"x": 100, "y": 100, "rotation": 0, "isMirror": "false"}),
+            _rec("ATTR", "cu_as", {"parentId": "cu_a", "key": "Symbol", "value": "sym_op2"}),
+            _rec("ATTR", "cu_ar", {"parentId": "cu_a", "key": "Designator", "value": "U1.1"}),
+            _rec("ATTR", "cu_ap", {"parentId": "cu_a", "key": "SubPartName", "value": "DUAL_OPAMP.1"}),
+            # 单元 2：位号为 U1B（多单元符号字母后缀）
+            _rec("COMPONENT", "cu_b", {"x": 100, "y": 200, "rotation": 0, "isMirror": False}),
+            _rec("ATTR", "cu_bs", {"parentId": "cu_b", "key": "Symbol", "value": "sym_op2"}),
+            _rec("ATTR", "cu_br", {"parentId": "cu_b", "key": "Designator", "value": "U1B"}),
+            _rec("LINE", "la", {"startX": 120, "startY": 110, "endX": 150, "startY2": 110, "endY": 110}),
+            _rec("NETLABEL", "nla", {"x": 150, "y": 110, "netName": "OUT_A"}),
+            # 单元 2 的导线上同时挂了 VCC 与 GND 两个冲突网络标签！
+            _rec("LINE", "lb", {"startX": 120, "startY": 210, "endX": 160, "endY": 210}),
+            _rec("NETLABEL", "nlb1", {"x": 140, "y": 210, "netName": "VCC"}),
+            _rec("NETLABEL", "nlb2", {"x": 160, "y": 210, "netName": "GND"}),
+        ]
+        self._write_esch2(root, sch_lines)
+        pcb_lines = [
+            _rec("DOCHEAD", None, {"docType": "FOOTPRINT", "uuid": "fp_so8"}),
+            _rec("PAD", "e1", {"num": "1", "layerId": 1, "centerX": -50, "centerY": 0, "defaultPad": {"width": 25, "height": 25, "padType": "RECT"}}),
+            _rec("PAD", "e7", {"num": "7", "layerId": 1, "centerX": 50, "centerY": 0, "defaultPad": {"width": 25, "height": 25, "padType": "RECT"}}),
+            _rec("DOCHEAD", None, {"docType": "PCB", "uuid": "pcb_m"}),
+            _rec("LAYER", '["LAYER",1]', {"layerType": "TOP", "layerName": "Top Layer", "use": True}),
+            _rec("COMPONENT", "pc1", {"layerId": 1, "x": 500, "y": 500, "angle": 0}),
+            _rec("ATTR", "pa1", {"parentId": "pc1", "key": "Designator", "value": "U1"}),
+            _rec("ATTR", "pa2", {"parentId": "pc1", "key": "Footprint", "value": "fp_so8"}),
+            _rec("PAD_NET", '["PAD_NET","pc1","1","e1"]', {"padNet": "OUT_A"}),
+            _rec("PAD_NET", '["PAD_NET","pc1","7","e7"]', {"padNet": "GND"}),
+        ]
+        ep = root / "pcb" / "M.epcb2"
+        ep.parent.mkdir(parents=True, exist_ok=True)
+        ep.write_text("\n".join(pcb_lines) + "\n", encoding="utf-8")
+        board = load_board(ep)
+        self.assertIn("U1", board.schematic.components)
+        self.assertEqual(sorted(sp.num for sp in board.schematic.components["U1"].pins), ["1", "7"])
+        self.assertTrue(any("BUS" in w for w in board.warnings))
+        e7 = [f for f in run_electrical(board) if f["rule"] == "E7"]
+        self.assertEqual(len(e7), 1)
+        self.assertEqual((e7[0]["severity"], e7[0]["nets"]), ("必改", ["GND", "VCC"]))
+        self.assertIn("网络冲突", e7[0]["message"])
+
+    def test_e7_missing_pcb_component_and_anonymous_wire_group(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        sch_lines = [
+            _rec("DOCHEAD", None, {"docType": "SYMBOL", "uuid": "s2"}),
+            _rec("PIN", "p1", {"partId": "P", "x": -10, "y": 0}),
+            _rec("ATTR", "p1m", {"parentId": "p1", "key": "Pin Number", "value": "1"}),
+            _rec("PIN", "p2", {"partId": "P", "x": 10, "y": 0}),
+            _rec("ATTR", "p2m", {"parentId": "p2", "key": "Pin Number", "value": "2"}),
+            _rec("DOCHEAD", None, {"docType": "SCH_PAGE", "uuid": "pg"}),
+            _rec("COMPONENT", "cr1", {"partId": "P", "x": 100, "y": 100}),
+            _rec("ATTR", "cr1s", {"parentId": "cr1", "key": "Symbol", "value": "s2"}),
+            _rec("ATTR", "cr1r", {"parentId": "cr1", "key": "Designator", "value": "R1"}),
+            _rec("COMPONENT", "cr2", {"partId": "P", "x": 160, "y": 100}),
+            _rec("ATTR", "cr2s", {"parentId": "cr2", "key": "Symbol", "value": "s2"}),
+            _rec("ATTR", "cr2r", {"parentId": "cr2", "key": "Designator", "value": "R2"}),
+            # R1.2 与 R2.1 通过无命名匿名导线相连 -> 不应报悬空
+            _rec("WIRE", "w_anon", {"zIndex": 1}),
+            _rec("LINE", "la", {"startX": 110, "startY": 100, "endX": 150, "endY": 100, "lineGroup": "w_anon"}),
+            _rec("ATTR", "nc1", {"parentId": "cr1-p1", "key": "NO_CONNECT", "value": "yes"}),
+            _rec("ATTR", "nc2", {"parentId": "cr2-p2", "key": "NO_CONNECT", "value": "yes"}),
+        ]
+        self._write_esch2(root, sch_lines)
+        # PCB 中只放 R1、漏放 R2 -> 检出 E7 必改（原理图器件未同步导入 PCB），且 R1.2/R2.1 不报悬空
+        pcb_lines = [
+            _rec("DOCHEAD", None, {"docType": "FOOTPRINT", "uuid": "fp2"}),
+            _rec("PAD", "e1", {"num": "1", "layerId": 1, "centerX": -20, "centerY": 0, "defaultPad": {"width": 20, "height": 20, "padType": "RECT"}}),
+            _rec("PAD", "e2", {"num": "2", "layerId": 1, "centerX": 20, "centerY": 0, "defaultPad": {"width": 20, "height": 20, "padType": "RECT"}}),
+            _rec("DOCHEAD", None, {"docType": "PCB", "uuid": "pcb1"}),
+            _rec("LAYER", '["LAYER",1]', {"layerType": "TOP", "layerName": "Top Layer", "use": True}),
+            _rec("COMPONENT", "c1", {"layerId": 1, "x": 200, "y": 200, "angle": 0}),
+            _rec("ATTR", "a1", {"parentId": "c1", "key": "Designator", "value": "R1"}),
+            _rec("ATTR", "a2", {"parentId": "c1", "key": "Footprint", "value": "fp2"}),
+            _rec("PAD_NET", '["PAD_NET","c1","1","e1"]', {"padNet": ""}),
+            _rec("PAD_NET", '["PAD_NET","c1","2","e2"]', {"padNet": "$1N101"}),
+        ]
+        ep = root / "pcb" / "P.epcb2"
+        ep.parent.mkdir(parents=True)
+        ep.write_text("\n".join(pcb_lines) + "\n", encoding="utf-8")
+        findings = run_electrical(load_board(ep))
+        e7 = [f for f in findings if f["rule"] == "E7"]
+        self.assertEqual(len(e7), 1)
+        self.assertEqual((e7[0]["severity"], e7[0]["refs"]), ("必改", ["R2"]))
+        # 同时验证 R1.1 在原理图有 NO_CONNECT=yes，E2 不再重复打扰
+        self.assertEqual([f for f in findings if f["rule"] == "E2"], [])
 
 
 

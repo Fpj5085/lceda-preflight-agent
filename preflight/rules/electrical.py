@@ -40,6 +40,7 @@ from ..geom import (
     seg_seg_closest_midpoint,
     seg_seg_dist,
 )
+from ..schematic import is_high_esr_cap_text, parse_capacitance_uf, parse_resistance_ohm
 
 SEV_MUST, SEV_RISK, SEV_HINT = "必改", "风险", "建议"
 SEVERITY_ORDER = {SEV_MUST: 0, SEV_RISK: 1, SEV_HINT: 2}
@@ -472,6 +473,405 @@ def _check_shorts(board, tracks: list[dict]) -> list[dict]:
     return out
 
 
+def _check_schematic_consistency(
+    board,
+    schematic,
+    ref_pad_xy: dict[tuple[str, str], list[float]],
+    comp_xy: dict[str, list[float]],
+) -> list[dict]:
+    """E7 原理图未连悬空引脚（风险）与图板焊盘网表交叉核对（必改）。"""
+    if schematic is None:
+        return []
+    out: list[dict] = []
+    has_pcb_content = bool(board.components or getattr(board, "pads", ()) or board.pad_nets)
+    pcb_refs = {c["ref"] for c in board.components if c.get("ref")}
+
+    pcb_pad_net: dict[tuple[str, str], str | None] = {}
+    for p in getattr(board, "pads", ()):
+        if p.get("ref") and p.get("pad") is not None:
+            pcb_pad_net[(str(p["ref"]), str(p["pad"]))] = _net(p)
+    for p in board.pad_nets:
+        if p.get("ref") and p.get("pad") is not None:
+            pcb_pad_net[(str(p["ref"]), str(p["pad"]))] = _net(p)
+
+    # 0. 原理图同一连通导线或共用引脚上附着多个冲突网络标签（必改）
+    seen_conflicts: set[tuple] = set()
+    for conf in getattr(schematic, "net_conflicts", ()):
+        cnets = tuple(conf.get("nets") or ())
+        cpins = tuple(conf.get("pins") or ())
+        ckey = (cnets, cpins)
+        if len(cnets) < 2 or ckey in seen_conflicts:
+            continue
+        seen_conflicts.add(ckey)
+        crefs = list(conf.get("refs") or ())
+        at_c = next((ref_pad_xy[pk] for pk in cpins if pk in ref_pad_xy), None) or next(
+            (comp_xy[r] for r in crefs if r in comp_xy), None
+        )
+        no_pcb_c = "" if at_c is not None else "（纯原理图级，无对应 PCB 焊盘坐标）"
+        out.append(_finding(
+            "E7", SEV_MUST,
+            f"原理图网络冲突：同一连通导线上同时附着多个不同网络名（{' 与 '.join(cnets)}），存在原理图级短接冲突{no_pcb_c}",
+            refs=crefs, nets=list(cnets), at_mm=at_c,
+        ))
+
+    # 1. 原理图悬空引脚 & 器件/焊盘网表逐脚核对
+    for ref in sorted(schematic.components):
+        comp = schematic.components[ref]
+        if not comp.convert_to_pcb:
+            continue
+        in_pcb = ref in pcb_refs
+        if has_pcb_content and not in_pcb:
+            comp_nets = sorted({sp.net for sp in comp.pins if sp.net})
+            out.append(_finding(
+                "E7", SEV_MUST,
+                f"原理图器件 {ref} 未同步到 PCB（PCB 中缺少该元件，纯原理图级无对应 PCB 焊盘坐标）",
+                refs=[ref], nets=comp_nets, at_mm=None,
+            ))
+
+        for sp in comp.pins:
+            at = ref_pad_xy.get((ref, sp.num)) or comp_xy.get(ref)
+            no_pcb_note = "" if at is not None else "（纯原理图级，无对应 PCB 焊盘坐标）"
+            pin_desc = f"{ref}.{sp.num}" + (f"（{sp.name}）" if sp.name and sp.name != sp.num else "")
+            if not sp.net and not sp.anon_group and not sp.no_connect:
+                out.append(_finding(
+                    "E7", SEV_RISK,
+                    f"原理图引脚 {pin_desc} 未连接任何导线或网络标签，且未标记悬空（NC）{no_pcb_note}",
+                    refs=[ref], nets=[], at_mm=at,
+                ))
+            if not has_pcb_content or not in_pcb or not sp.num:
+                continue
+            key = (ref, sp.num)
+            if sp.net:
+                if key not in pcb_pad_net:
+                    out.append(_finding(
+                        "E7", SEV_MUST,
+                        f"图板网表不一致：{pin_desc} 原理图接网络 {sp.net}，但 PCB 封装中缺少焊盘 {sp.num}{no_pcb_note}",
+                        refs=[ref], nets=[sp.net], at_mm=at,
+                    ))
+                else:
+                    p_net = pcb_pad_net[key]
+                    if p_net != sp.net:
+                        p_desc = f"接网络 {p_net}" if p_net else "未接网络"
+                        out.append(_finding(
+                            "E7", SEV_MUST,
+                            f"图板网表不一致：{pin_desc} 原理图接网络 {sp.net}，但 PCB 焊盘{p_desc}",
+                            refs=[ref], nets=[n for n in (sp.net, p_net) if n], at_mm=at,
+                        ))
+            elif not sp.anon_group:
+                p_net = pcb_pad_net.get(key)
+                if p_net:
+                    out.append(_finding(
+                        "E7", SEV_MUST,
+                        f"图板网表不一致：{pin_desc} 原理图未连网络，但 PCB 焊盘接了网络 {p_net}",
+                        refs=[ref], nets=[p_net], at_mm=at,
+                    ))
+
+    # 2. 原理图匿名多脚连线（PCB 自动赋名如 $1Nxxx）等价类核对
+    if has_pcb_content and schematic.anon_groups:
+        pcb_net_to_pins: dict[str, set[tuple[str, str]]] = defaultdict(set)
+        for k, pn in pcb_pad_net.items():
+            if pn:
+                pcb_net_to_pins[pn].add(k)
+        for _aid, pin_pairs in sorted(schematic.anon_groups.items()):
+            active = [(r, n) for r, n in pin_pairs if r in pcb_refs]
+            if len(active) < 2:
+                continue
+            p_nets = {pcb_pad_net.get(k) for k in active}
+            r0, n0 = active[0]
+            at = ref_pad_xy.get((r0, n0)) or comp_xy.get(r0)
+            if None in p_nets or len(p_nets) != 1:
+                out.append(_finding(
+                    "E7", SEV_MUST,
+                    f"图板网表不一致：原理图连线（{', '.join(f'{r}.{n}' for r, n in active)}）在 PCB 上未连为同一网络",
+                    refs=[r for r, _ in active],
+                    nets=sorted(x for x in p_nets if x),
+                    at_mm=at,
+                ))
+            else:
+                only_pnet = next(iter(p_nets))
+                extra = sorted(pcb_net_to_pins.get(only_pnet, set()) - set(pin_pairs))
+                if extra:
+                    er, en = extra[0]
+                    eat = ref_pad_xy.get((er, en)) or comp_xy.get(er) or at
+                    out.append(_finding(
+                        "E7", SEV_MUST,
+                        f"图板网表不一致：PCB 网络 {only_pnet} 额外接入了原理图未相连的焊盘 {', '.join(f'{r}.{n}' for r, n in extra[:4])}",
+                        refs=[r for r, _ in active] + [r for r, _ in extra],
+                        nets=[only_pnet],
+                        at_mm=eat,
+                    ))
+    return out
+
+
+def _check_power_interface_semantics(
+    board,
+    schematic,
+    ref_pad_xy: dict[tuple[str, str], list[float]],
+    comp_xy: dict[str, list[float]],
+    net_xy: dict[str, list[float]],
+) -> list[dict]:
+    """E8 电源与接口语义风险检查：AMS1117/LM1117 纯小陶瓷电容振荡风险 & USB Type-C VBUS > 10.5 μF 浪涌风险。"""
+    # 融合原理图与 PCB 器件信息及 (ref -> [(pin_num, pin_name, net)]) 连接视图
+    comp_meta: dict[str, dict] = {}
+    pin_conns: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
+
+    for c in board.components:
+        ref = c.get("ref")
+        if not ref:
+            continue
+        text = " ".join(
+            str(c.get(k) or "") for k in ("value", "part", "footprint_name", "comp_type", "description") if c.get(k)
+        )
+        comp_meta[ref] = {
+            "text": text,
+            "value": str(c.get("value") or c.get("part") or ""),
+            "footprint": str(c.get("footprint_name") or ""),
+        }
+
+    pcb_seen_pins: set[tuple[str, str]] = set()
+    for p in list(board.pad_nets) + list(getattr(board, "pads", ())):
+        ref = p.get("ref")
+        num = str(p.get("pad") or "")
+        n = _net(p)
+        if ref and num and n and (ref, num) not in pcb_seen_pins:
+            pcb_seen_pins.add((ref, num))
+            pin_conns[ref].append((num, "", n))
+
+    if schematic is not None:
+        for ref, sc in schematic.components.items():
+            prev = comp_meta.get(ref, {})
+            merged_text = " ".join(x for x in (sc.combined_text, prev.get("text", "")) if x).strip()
+            comp_meta[ref] = {
+                "text": merged_text,
+                "value": sc.value or sc.part_name or prev.get("value", ""),
+                "footprint": sc.footprint_name or prev.get("footprint", ""),
+            }
+            # 原理图带引脚名与匿名连线分组，优先用原理图引脚视图（若引脚无显式网名则回退 PCB 网名或匿名组名）
+            pcb_lookup = {(num, n) for num, _, n in pin_conns.get(ref, ())}
+            pcb_by_num = {num: n for num, n in pcb_lookup}
+            sch_list: list[tuple[str, str, str]] = []
+            for sp in sc.pins:
+                eff_net = sp.net or pcb_by_num.get(sp.num) or sp.anon_group
+                if eff_net:
+                    sch_list.append((sp.num, sp.name, eff_net))
+            if sch_list:
+                pin_conns[ref] = sch_list
+
+    if not comp_meta:
+        return []
+
+    # 建立网络 -> 连接的元件集合
+    net_to_refs: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
+    for ref, plist in pin_conns.items():
+        for num, pname, net in plist:
+            net_to_refs[net].append((ref, num, pname))
+
+    def _is_cap(ref: str) -> bool:
+        return bool(re.match(r"^C\d+$", ref, re.IGNORECASE))
+
+    def _is_res(ref: str) -> bool:
+        return bool(re.match(r"^R\d+$", ref, re.IGNORECASE))
+
+    def _is_return_net(n: str, extra_returns: set[str] = frozenset()) -> bool:
+        return bool(n and (n in extra_returns or _GND_LIKE_RE.search(n)))
+
+    def _cap_has_return(cref: str, hot_nets: set[str], extra_returns: set[str]) -> bool:
+        cpins = pin_conns.get(cref, ())
+        cnets = {n for _num, _pn, n in cpins if n}
+        other = cnets - hot_nets
+        if not other:
+            return False
+        return any(_is_return_net(n, extra_returns) for n in other)
+
+    out: list[dict] = []
+
+    # 1) 经典 AMS1117 / LM1117 输出仅挂纯小容量陶瓷电容振荡风险
+    for ref in sorted(comp_meta):
+        if not re.match(r"^(?:U|IC|VR|REG)\d*$", ref, re.IGNORECASE):
+            continue
+        txt = comp_meta[ref]["text"]
+        if not _CLASSIC_1117_RE.search(txt) or _MLCC_STABLE_1117_RE.search(txt):
+            continue
+        plist = pin_conns.get(ref, ())
+        if not plist:
+            continue
+        # 识别输出脚：优先按引脚名 OUT/VOUT，其次按 SOT-223 标准 1=GND/ADJ, 2/4=VOUT, 3=VIN
+        out_candidates = [
+            (num, net) for num, pname, net in plist
+            if pname.strip().upper() in ("OUT", "VOUT", "OUTPUT") or pname.strip().upper().startswith("VOUT")
+        ]
+        if not out_candidates:
+            by_num = {num: net for num, _pname, net in plist}
+            if "2" in by_num and not _GND_LIKE_RE.search(by_num["2"]):
+                out_candidates.append(("2", by_num["2"]))
+            elif "4" in by_num and not _GND_LIKE_RE.search(by_num["4"]):
+                out_candidates.append(("4", by_num["4"]))
+        if not out_candidates:
+            continue
+
+        out_pin_num, out_net = out_candidates[0]
+        ldo_returns = {
+            net for num, pname, net in plist
+            if net and net != out_net and (num == "1" or "GND" in pname.upper() or "ADJ" in pname.upper() or _GND_LIKE_RE.search(net))
+        }
+        if out_net.startswith("__ANON_"):
+            out_net_label = "（匿名输出网络）"
+            report_nets = []
+        else:
+            out_net_label = out_net
+            report_nets = [out_net]
+
+        direct_caps: list[tuple[str, float | None, bool]] = []
+        has_damping_rc = False
+        seen_caps: set[str] = set()
+        for cref, _cnum, _cname in net_to_refs.get(out_net, ()):
+            if cref == ref:
+                continue
+            if _is_cap(cref) and cref not in seen_caps:
+                cpins = pin_conns.get(cref, ())
+                c_nets = {n for _num, _pn, n in cpins if n}
+                if len(c_nets) == 1 and len(cpins) >= 2:
+                    continue
+                if len(cpins) >= 2 and not _cap_has_return(cref, {out_net}, ldo_returns):
+                    continue
+                seen_caps.add(cref)
+                ctxt = comp_meta.get(cref, {}).get("text", "")
+                cval = parse_capacitance_uf(ctxt, allow_eia=True)
+                hi_esr = is_high_esr_cap_text(ctxt) or (cval is not None and cval >= 47.0 and "mlcc" not in ctxt.lower())
+                direct_caps.append((cref, cval, hi_esr))
+            elif _is_res(cref):
+                rtxt = comp_meta.get(cref, {}).get("text", "")
+                rohm = parse_resistance_ohm(rtxt)
+                if rohm is not None and 0.05 <= rohm <= 22.0:
+                    other_nets = {n for _num, _pn, n in pin_conns.get(cref, ()) if n and n != out_net and not _is_return_net(n, ldo_returns)}
+                    for onet in other_nets:
+                        for r2, _, _ in net_to_refs.get(onet, ()):
+                            if not _is_cap(r2):
+                                continue
+                            if not _cap_has_return(r2, {out_net, onet}, ldo_returns):
+                                continue
+                            c2_val = parse_capacitance_uf(comp_meta.get(r2, {}).get("text", ""), allow_eia=True)
+                            if c2_val is None or c2_val >= 1.0:
+                                has_damping_rc = True
+                                break
+                        if has_damping_rc:
+                            break
+
+        if has_damping_rc or any(hi for _cr, _cv, hi in direct_caps):
+            continue
+
+        at = ref_pad_xy.get((ref, out_pin_num)) or comp_xy.get(ref) or net_xy.get(out_net)
+        no_pcb_note = "" if at is not None else "（纯原理图级，无对应 PCB 焊盘坐标）"
+        cap_refs = [cr for cr, _, _ in direct_caps]
+        total_uf = sum(cv for _, cv, _ in direct_caps if cv is not None)
+        if not direct_caps:
+            detail = "未检测到输出退耦电容"
+        else:
+            cap_desc = "、".join(
+                f"{cr}({cv:g}μF)" if cv is not None else cr for cr, cv, _ in direct_caps[:4]
+            )
+            detail = f"仅挂纯小容量陶瓷电容 {cap_desc}（合计 {total_uf:g} μF，无钽电容/电解电容或串联阻尼电阻）"
+        out.append(_finding(
+            "E8", SEV_RISK,
+            f"经典 1117 稳压器 {ref}（{comp_meta[ref]['value'] or '1117'}）输出网络 {out_net_label} {detail}，"
+            f"ESR 过低存在环路自激振荡风险{no_pcb_note}",
+            refs=[ref, *cap_refs],
+            nets=report_nets,
+            at_mm=at,
+        ))
+
+    # 2) USB Type-C VBUS 直挂总电容 > 10.5 μF 热插拔浪涌风险
+    for ref in sorted(comp_meta):
+        if not re.match(r"^(?:J|USB|CON|P|CN)\d*$", ref, re.IGNORECASE):
+            continue
+        txt = comp_meta[ref]["text"]
+        plist = pin_conns.get(ref, ())
+        pin_names_upper = {pn.strip().upper() for _, pn, _ in plist if pn}
+        pad_nums_upper = {num.strip().upper() for num, _, _ in plist if num}
+        is_usbc = bool(
+            _USBC_RE.search(txt)
+            or ({"CC1", "CC2"} & pin_names_upper and "VBUS" in pin_names_upper)
+            or ({"A5", "B5"} & pad_nums_upper and ({"A4B9", "B4A9", "A4", "B9"} & pad_nums_upper))
+        )
+        if not is_usbc:
+            continue
+
+        usbc_returns = {
+            net for num, pname, net in plist
+            if net and (
+                "GND" in pname.upper()
+                or num.strip().upper() in ("A1B12", "B1A12", "A1", "B1", "A12", "B12", "S1", "SHIELD", "EP")
+                or _GND_LIKE_RE.search(net)
+            )
+        }
+        vbus_pins: list[tuple[str, str]] = []
+        for num, pname, net in plist:
+            if _is_return_net(net, usbc_returns):
+                continue
+            pnu = pname.strip().upper()
+            numu = num.strip().upper()
+            if pnu.startswith("VBUS") or numu in ("A4B9", "B4A9", "A4", "B4", "A9", "B9") or _VBUS_NET_RE.match(net):
+                vbus_pins.append((num, net))
+
+        checked_vbus_nets: set[str] = set()
+        for vpin_num, vnet in vbus_pins:
+            if vnet in checked_vbus_nets:
+                continue
+            # 追踪零欧姆跨接电阻 / <= 50 mΩ 分流电阻直通的等效 VBUS 网络
+            equiv_vbus: set[str] = {vnet}
+            queue = [vnet]
+            while queue:
+                cur_n = queue.pop(0)
+                for rref, _rn, _rp in net_to_refs.get(cur_n, ()):
+                    if not _is_res(rref):
+                        continue
+                    rohm = parse_resistance_ohm(comp_meta.get(rref, {}).get("text", ""))
+                    if rohm is not None and 0.0 <= rohm <= 0.05:
+                        for _n2, _p2, nxt_n in pin_conns.get(rref, ()):
+                            if nxt_n and nxt_n not in equiv_vbus and not _is_return_net(nxt_n, usbc_returns):
+                                equiv_vbus.add(nxt_n)
+                                queue.append(nxt_n)
+            checked_vbus_nets.update(equiv_vbus)
+
+            vbus_caps: list[tuple[str, float]] = []
+            seen_vcaps: set[str] = set()
+            for ev_net in sorted(equiv_vbus):
+                for cref, _cnum, _cname in net_to_refs.get(ev_net, ()):
+                    if not _is_cap(cref) or cref in seen_vcaps:
+                        continue
+                    cpins = pin_conns.get(cref, ())
+                    c_nets = {n for _num, _pn, n in cpins if n}
+                    if len(c_nets) == 1 and len(cpins) >= 2:
+                        continue
+                    if len(cpins) >= 2 and not _cap_has_return(cref, equiv_vbus, usbc_returns):
+                        continue
+                    seen_vcaps.add(cref)
+                    cval = parse_capacitance_uf(comp_meta.get(cref, {}).get("text", ""), allow_eia=True)
+                    if cval is not None and cval > 0:
+                        vbus_caps.append((cref, cval))
+
+            total_uf = round(sum(v for _, v in vbus_caps), 4)
+            if total_uf > _USBC_VBUS_LIMIT_UF:
+                at = (
+                    ref_pad_xy.get((ref, vpin_num))
+                    or comp_xy.get(ref)
+                    or next((comp_xy[cr] for cr, _ in vbus_caps if cr in comp_xy), None)
+                    or net_xy.get(vnet)
+                )
+                no_pcb_note = "" if at is not None else "（纯原理图级，无对应 PCB 焊盘坐标）"
+                cap_list_str = " + ".join(f"{cr}({cv:g}μF)" for cr, cv in vbus_caps[:5])
+                vnet_clean = [] if vnet.startswith("__ANON_") else [vnet]
+                vnet_disp = "匿名 VBUS 网络" if vnet.startswith("__ANON_") else vnet
+                out.append(_finding(
+                    "E8", SEV_RISK,
+                    f"USB Type-C 接口 {ref} 的 {vnet_disp} 直挂电容总和达 {total_uf:g} μF（{cap_list_str}）"
+                    f" > {_USBC_VBUS_LIMIT_UF:g} μF（规范上限 10 μF），存在热插拔浪涌拉塌上游电源风险{no_pcb_note}",
+                    refs=[ref, *(cr for cr, _ in vbus_caps)],
+                    nets=vnet_clean,
+                    at_mm=at,
+                ))
+    return out
+
 
 def run_electrical(board, schematic=None) -> list[dict]:
     """检查一块板（及可选关联原理图），返回按确定顺序排好的发现列表（没有问题则为空列表）。"""
@@ -606,6 +1006,8 @@ def run_electrical(board, schematic=None) -> list[dict]:
     # E5 物理断网 / E6 跨网短路（含 POURED / FILL 实心铺铜） / E7 原理图与图板一致性 / E8 电源接口语义
     out.extend(_check_broken_nets(board, tracks))
     out.extend(_check_shorts(board, tracks))
+    out.extend(_check_schematic_consistency(board, sch, ref_pad_xy, comp_xy))
+    out.extend(_check_power_interface_semantics(board, sch, ref_pad_xy, comp_xy, net_xy))
 
     out.sort(key=_sort_key)
     return out

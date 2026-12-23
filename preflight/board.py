@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .geom import arc_points, rotate
 from .records import Document, parse_documents
+from .schematic import load_schematic
 
 MIL_TO_MM = 0.0254
 POURED_SCALE = 10.0
@@ -645,4 +646,12 @@ def load_board(path, project_dir: str | Path | None = None) -> Board:
     if pcb is None:
         raise ValueError(f"文件中没有 PCB 文档：{path}")
     board = build_board(pcb, footprints=fps, devices=devs)
+    proj_root = Path(project_dir).resolve() if project_dir is not None else (
+        p.resolve().parent.parent if p.resolve().parent.name.lower() == "pcb" else p.resolve().parent
+    )
+    board.schematic = load_schematic(proj_root)
+    if board.schematic is not None:
+        for w in getattr(board.schematic, "warnings", ()):
+            if w not in board.warnings:
+                board.warnings.append(w)
     return board
