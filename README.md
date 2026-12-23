@@ -6,12 +6,16 @@
 [![tests](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20%C2%B7%20%E9%9B%B6%E7%AC%AC%E4%B8%89%E6%96%B9%E4%BE%9D%E8%B5%96-3776AB?logo=python&logoColor=white)
 ![立创EDA专业版](https://img.shields.io/badge/%E5%98%89%E7%AB%8B%E5%88%9B%20EDA%20%E4%B8%93%E4%B8%9A%E7%89%88-.eprj3%20%2F%20.epcb2%20%2F%20.esch2-0066FF)
-![License AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-2EA44F)
+![License Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-2EA44F)
 
 > **#嘉立创EDA AI生态热身赛 · AI Agent 赛道开源项目**
 >
 > **「官方 DRC 显示 0 报错，板子打回来却直接烧板、虚焊漏锡、LDO 自激振荡？」**  
 > 不管板子是人画的还是 AI 画的，**下单打样前**先交给它独立查一遍：物理断网、铺铜短路、图板网表错位、器件手册电容禁忌、嘉立创制造工艺与物理热场隐患——每条问题精确给出**位号、网络名、毫米坐标与几何/电气证据**。
+
+[![🌐 3 秒免安装在线体验交互看板](https://img.shields.io/badge/%F0%9F%8C%90_3%E7%A7%92%E5%85%8D%E5%AE%89%E8%A3%85%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C%E4%BA%A4%E4%BA%92%E7%9C%8B%E6%9D%BF-GitHub_Pages-0EA5E9?style=for-the-badge)](https://fpj5085.github.io/lceda-preflight-agent/)
+[![🎬 实机视频① AI硬件体检台](https://img.shields.io/badge/%F0%9F%8E%AC_%E5%AE%9E%E6%9C%BA%E8%A7%86%E9%A2%91%E2%91%A0-AI%E7%A1%AC%E4%BB%B6%E4%BD%93%E6%A3%80%E5%8F%B0_%C2%B7_%E5%85%89%E7%BB%98X--Ray%2B3D%E8%99%9A%E6%8B%9F%E9%80%9A%E7%94%B5-111827?style=for-the-badge)](https://v.douyin.com/kmUbuv90MiI/)
+[![🎬 实机视频② 4层FOC电机板闭环](https://img.shields.io/badge/%F0%9F%8E%AC_%E5%AE%9E%E6%9C%BA%E8%A7%86%E9%A2%91%E2%91%A1-4%E5%B1%82FOC%E7%94%B5%E6%9C%BA%E6%9D%BF_3A%E7%83%A7%E7%BA%A2%E6%8B%A6%E6%88%AA%E9%97%AD%E7%8E%AF-E11D48?style=for-the-badge)](https://v.douyin.com/dOjBB7XkWz0/)
 
 **⭐ 本仓库正按周持续开源解锁新模块（见下方路线图）——如果觉得对你有帮助，欢迎点击右上角 `Star` 收藏追更！**
 
@@ -64,6 +68,18 @@
     </td>
   </tr>
 </table>
+
+---
+
+## 🎬 实机演示视频连载（持续更新） & 🌐 在线交互展台
+
+> 无需下载安装，打开浏览器即可交互体验完整故障定位、物理仿真对比与独立回顾性验证数据；同时欢迎收看**实机操作连载视频**（系列实机视频持续连载更新中，欢迎点亮 ⭐ Star 与关注追更）：
+
+| 入口 | 标题 / 定位 | 核心看点与直达链接 |
+|---|---|---|
+| **🌐 在线交互展台** | **3 秒免安装在线体验交互看板** *(GitHub Pages · 纯前端零外部 CDN)* | 交互点选 5 块示例/实战板毫米坐标故障与副本清零对比、免打板 `3.0A` 直流压降/并联过孔分流/Ngspice 示波器游标读数、4 厂商 5 模型复现矩阵与 20+20 块第三方原生板验证看板 👉 **[立即在线体验 ↗](https://fpj5085.github.io/lceda-preflight-agent/)** |
+| **🎬 实机视频 ①** | **《给嘉立创装上 AI 硬件体检台！照光绘 X 光、1→8A 3D 虚拟通电、自动挪件修板》** *(工作台全景实操)* | 拆解散热大焊盘开窗剥离绿油导致的 10 颗「假盖油漏锡过孔」、红牌防呆锁死打样包、`1A→8A` 电流热场与示波器联动、撞框器件自动下移 `0.76 mm` 并 45° 重布 👉 **[观看抖音实机演示 ① ↗](https://v.douyin.com/kmUbuv90MiI/)** |
+| **🎬 实机视频 ②** | **《AI 画完 4 层电机板 DRC 全绿，一通电就烧红？开源工具自动闭环》** *(AI 画板 + 物理返工闭环)* | AI 一气呵成画 4 层 FOC 无刷驱动板原厂 DRC `0` 报错，`3A` 虚拟通电抓出 `0.30 mm` 细线 `80.7 mV` 与单孔硬扛 `3A` 过热，安全门拦截并自动重布 `1.15 mm` 粗母线 + `3` 并联过孔，压降直降 `64.4%` 👉 **[观看抖音实机演示 ② ↗](https://v.douyin.com/dOjBB7XkWz0/)** |
 
 ---
 
@@ -151,4 +167,6 @@ PCB：Main
 
 ## 📄 许可证
 
-本项目采用 [AGPL-3.0](LICENSE) 开源许可证：允许自由使用、研究与修改；分发修改版或基于本项目以网络服务形式对外提供功能时，须以相同许可证开源并保留原作者署名。
+本项目采用 [Apache-2.0](LICENSE) 开源许可证：允许自由使用、研究、修改与商业/生态集成，只需保留原作者版权与许可声明即可。
+
+> *注：为便于嘉立创 EDA 生态与开发者自由集成复用，本项目已于 `2026-12-23` 由早期视频介绍中的 `AGPL-3.0` 升级放宽为商业与生态友好的 `Apache-2.0` 开源许可证。*
