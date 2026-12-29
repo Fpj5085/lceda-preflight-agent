@@ -106,6 +106,7 @@
 - [ ] **Week 4（打磨收尾中 · 即将解锁）** — 一键接入 Claude Code / Cursor / Codex 的参赛 **`skills/lceda-preflight-audit/SKILL.md`**、四阶段严格追加式副本自动修复闭环 `demo-loop` 与 [`ACCEPTANCE.md`](ACCEPTANCE.md) `A1–A6` 完整实证闭环
 - [ ] **Week 5–6（重磅打磨中 · 点 ⭐ Star 订阅推送）** — 4 厂商 5 大模型（Gemini / GLM / DeepSeek / GPT）跨平台复现矩阵、**20 块第三方开源纯嘉立创原生板独立零调参回顾性复核报告**、4 层内电层负片分割槽解析与**零外部 CDN 单文件静态交互可视化看板**
 - [ ] **Week 7–8 & 工作台扩展（持续演进中）** — 零交集未见 20 板留出验证与 **45 例受控故障 100% 召回率基准**、纯标准库空间索引百倍提速、铜层文字碰撞 `D8` / 二端被动自短接 `E9` / 晶振底部净空 `D9`，以及配套**光绘 X-Ray 与 3D 虚拟通电交互工作台**逐步开源
+- [ ] **远期深水区架构提案（RFC-04 · 公开征集反馈中）** — 全域 `1 μm` 稠密布尔张量场、8 路并发无头 `lceda-pro` + `pcb_ImportSes` 递归闭环、严格字面网表零豁免守则、单帧 `1024×1024` VLM 微米级主裁决与全 BOM 晶体管级 `.tran 10p 50m uic` 瞬态 SPICE 综合（详见架构草案 [`docs/nextgen_deep_verification_rfc.md`](docs/nextgen_deep_verification_rfc.md)）
 
 ---
 
