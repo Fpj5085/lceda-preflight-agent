@@ -9,7 +9,9 @@ from pathlib import Path
 from preflight.__main__ import main
 from preflight.board import load_board
 from preflight.geom import pad_pad_dist, point_in_poly, point_pad_dist, point_seg_dist, seg_pad_dist, seg_poly_dist, seg_seg_dist
+from preflight.report import render_markdown_report
 from preflight.rules.electrical import run_electrical
+from preflight.rules.process import run_process
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = REPO_ROOT / "examples"
@@ -207,6 +209,86 @@ class GeometryElectricalRules(unittest.TestCase):
         p = Path(tmp.name) / "tp.epcb2"
         p.write_text("\n".join(lines) + "\n", encoding="utf-8")
         self.assertEqual([f for f in run_electrical(load_board(p)) if f["rule"] == "E5"], [])
+
+
+class ProcessRulesAndExamples(unittest.TestCase):
+    def _run_cli(self, argv):
+        buf, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+            code = main(argv)
+        return code, buf.getvalue(), err.getvalue()
+
+    def test_process_rules_thresholds_and_clean_pass(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        pf = _make_geom_project(Path(tmp.name), [
+            _rec("VIA", "v-ok", {"netName": "NET_A", "centerX": 500, "centerY": 300, "holeDiameter": 12, "viaDiameter": 24}),
+            _rec("LINE", "t-ok", {"netName": "NET_A", "layerId": 1, "startX": 250, "startY": 500, "endX": 850, "endY": 500, "width": 10}),
+        ])
+        b = load_board(pf.parent / "pcb" / "G.epcb2")
+        self.assertEqual(run_process(b), [])
+
+        # 独立审查 D4 反例：0.149 mm 钻孔（5.866 mil）与 0.089 mm 线宽（3.504 mil）必须判为"必改"，不可被容差吃成"风险"
+        pf_bad = _make_geom_project(Path(tmp.name), [
+            _rec("VIA", "v-d1-edge", {"netName": "NET_A", "centerX": 500, "centerY": 300,
+                                      "holeDiameter": 0.149 / 0.0254, "viaDiameter": 0.45 / 0.0254}),
+            _rec("LINE", "t-d3-edge", {"netName": "NET_A", "layerId": 1, "startX": 250, "startY": 300,
+                                       "endX": 450, "endY": 300, "width": 0.089 / 0.0254}),
+        ])
+        res = {(f["rule"], f["severity"]) for f in run_process(load_board(pf_bad.parent / "pcb" / "G.epcb2"))}
+        self.assertIn(("D1", "必改"), res)
+        self.assertIn(("D3", "必改"), res)
+
+    def test_audit_rejects_out_dir_inside_project_and_escapes_markdown(self):
+        # 独立审查 D6 反例：--out 指向工程目录内必须报错退出码 2，绝不污染原工程
+        proj = EXAMPLES / "01-clean-board" / "01-clean-board.eprj3"
+        code, _, err = self._run_cli(["audit", str(proj), "--out", str(proj.parent / "nested-out")])
+        self.assertEqual(code, 2)
+        self.assertIn("不能位于原工程目录内", err)
+        # 报告表格转义竖线与换行
+        md = render_markdown_report(
+            "T", {"copper_layers": 2, "components": 1, "pads": 1, "tracks": 0, "track_length_mm": 0, "vias": 0, "pours": 0, "nets": 1},
+            [{"rule": "E3", "severity": "必改", "message": "a|b\nc", "refs": ["R1"], "nets": ["N|1"], "at_mm": [1.0, 2.0]}],
+            "a" * 64, "a" * 64,
+        )
+        self.assertIn(r"a\|b c", md)
+        self.assertIn(r"N\|1", md)
+
+    def test_example_01_clean_board_passes_audit_and_writes_report(self):
+        proj = EXAMPLES / "01-clean-board" / "01-clean-board.eprj3"
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out_dir = Path(tmp.name) / "out"
+        code, out, _ = self._run_cli(["audit", str(proj), "--out", str(out_dir)])
+        self.assertEqual(code, 0)
+        self.assertIn("未发现电气或工艺问题", out)
+        self.assertIn("原工程未修改（SHA256 一致）", out)
+        self.assertTrue((out_dir / "报告.md").is_file())
+        data = json.loads((out_dir / "findings.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["counts"], {"必改": 0, "风险": 0, "建议": 0})
+        self.assertTrue(data["original_unchanged"])
+
+    def test_example_02_electrical_faults_catches_all_injected_classes(self):
+        proj = EXAMPLES / "02-electrical-faults" / "02-electrical-faults.eprj3"
+        code, out, _ = self._run_cli(["audit", str(proj), "--json"])
+        self.assertEqual(code, 1)
+        data = json.loads(out)
+        rules = {f["rule"] for f in data["findings"]}
+        self.assertEqual(rules, {"E1", "E3", "E4", "E5", "E6", "E7", "E8"})
+        self.assertTrue(data["original_unchanged"])
+
+    def test_example_03_process_faults_clean_electrical_and_all_dfm_caught(self):
+        proj = EXAMPLES / "03-process-faults" / "03-process-faults.eprj3"
+        # 纯电气检查无误报
+        c_elec, _, _ = self._run_cli(["check", str(proj), "--json"])
+        self.assertEqual(c_elec, 0)
+        # 综合审核检出 D1..D7
+        c_aud, out, _ = self._run_cli(["audit", str(proj), "--json"])
+        self.assertEqual(c_aud, 1)
+        data = json.loads(out)
+        rules = {f["rule"] for f in data["findings"]}
+        self.assertEqual(rules, {"D1", "D2", "D3", "D4", "D5", "D6", "D7"})
+        self.assertTrue(data["original_unchanged"])
 
 
 if __name__ == "__main__":

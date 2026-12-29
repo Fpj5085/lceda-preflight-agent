@@ -6,6 +6,7 @@ from pathlib import Path
 
 from preflight.board import Board, load_board
 from preflight.rules.electrical import run_electrical
+from preflight.rules.process import ProcessLimits, run_process
 from preflight.schematic import (
     is_high_esr_cap_text,
     load_schematic,
@@ -73,6 +74,7 @@ class PourAndFillShortTests(unittest.TestCase):
     def test_baseline_is_completely_clean(self):
         b = self._board()
         self.assertEqual(run_electrical(b), [])
+        self.assertEqual(run_process(b), [])
 
     def test_e6_solid_fill_overlaps_track_pad_and_via_vs_opposite_layer(self):
         # 1) 顶层 GND FILL 压在顶层 VCC 走线 (650, 800) 上 -> E6 必改
@@ -618,6 +620,235 @@ class SchematicE7AndSemanticsE8Tests(unittest.TestCase):
         # 同时验证 R1.1 在原理图有 NO_CONNECT=yes，E2 不再重复打扰
         self.assertEqual([f for f in findings if f["rule"] == "E2"], [])
 
+
+class ProcessD6AndD7Tests(unittest.TestCase):
+    def _board(self, extra=()):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ep = Path(tmp.name) / "pcb" / "P.epcb2"
+        ep.parent.mkdir(parents=True)
+        ep.write_text("\n".join(_base_epcb_lines(extra)) + "\n", encoding="utf-8")
+        return load_board(ep)
+
+    def test_d6_solder_bridge_thresholds_and_standard_05mm_pitch(self):
+        # 1) 标准 0.50 mm 间距（19.685 mil），焊盘宽 0.30 mm（11.811 mil），铜距 0.20 mm，默认 2 mil 外扩 -> 桥宽 0.098 mm >= 0.08 -> 0 误报
+        b_ok = self._board([
+            _rec("PAD", "sp1", {"num": "1", "layerId": 1, "netName": "VCC", "centerX": 1500, "centerY": 600,
+                                "defaultPad": {"width": 11.811, "height": 40, "padType": "RECT"}, "topSolderExpansion": 2}),
+            _rec("PAD", "sp2", {"num": "2", "layerId": 1, "netName": "GND", "centerX": 1519.685, "centerY": 600,
+                                "defaultPad": {"width": 11.811, "height": 40, "padType": "RECT"}, "topSolderExpansion": 2}),
+        ])
+        self.assertEqual([f for f in run_process(b_ok) if f["rule"] == "D6"], [])
+
+        # 2) 外扩过大导致阻焊桥仅 0.025 mm (< 0.05 mm) -> D6 必改
+        b_must = self._board([
+            _rec("PAD", "sp1", {"num": "1", "layerId": 1, "netName": "VCC", "centerX": 1500, "centerY": 600,
+                                "defaultPad": {"width": 20, "height": 40, "padType": "RECT"}, "topSolderExpansion": 2.5}),
+            _rec("PAD", "sp2", {"num": "2", "layerId": 1, "netName": "GND", "centerX": 1526, "centerY": 600,
+                                "defaultPad": {"width": 20, "height": 40, "padType": "RECT"}, "topSolderExpansion": 2.5}),
+        ])
+        d6_must = [f for f in run_process(b_must) if f["rule"] == "D6"]
+        self.assertEqual(len(d6_must), 1)
+        self.assertEqual(d6_must[0]["severity"], "必改")
+
+        # 3) 阻焊桥 0.065 mm（落在 [0.05, 0.08) mm） -> D6 风险
+        b_risk = self._board([
+            _rec("PAD", "sp1", {"num": "1", "layerId": 1, "netName": "VCC", "centerX": 1500, "centerY": 600,
+                                "defaultPad": {"width": 20, "height": 40, "padType": "RECT"}, "topSolderExpansion": 2.0}),
+            _rec("PAD", "sp2", {"num": "2", "layerId": 1, "netName": "GND", "centerX": 1526.56, "centerY": 600,
+                                "defaultPad": {"width": 20, "height": 40, "padType": "RECT"}, "topSolderExpansion": 2.0}),
+        ])
+        d6_risk = [f for f in run_process(b_risk) if f["rule"] == "D6"]
+        self.assertEqual(len(d6_risk), 1)
+        self.assertEqual(d6_risk[0]["severity"], "风险")
+
+    def test_d6_via_in_pad_and_exemptions_tp_epad_tht_pofv(self):
+        # 正例：过孔直接打在常规 0805 贴片焊盘 R1.1 (360, 600) 内 -> D6 必改；声明 allow_via_in_pad=True 时豁免
+        b_vip = self._board([
+            _rec("VIA", "v_in_r1", {"netName": "VCC", "centerX": 360, "centerY": 600, "holeDiameter": 12, "viaDiameter": 24}),
+        ])
+        d6 = [f for f in run_process(b_vip) if f["rule"] == "D6"]
+        self.assertEqual(len(d6), 1)
+        self.assertEqual((d6[0]["severity"], d6[0]["refs"]), ("必改", ["R1"]))
+        self.assertEqual([f for f in run_process(b_vip, ProcessLimits(allow_via_in_pad=True)) if f["rule"] == "D6"], [])
+
+        # 反例：测试点 TP1、芯片散热中心大焊盘 EPAD、通孔插件焊盘内的过孔均不误报 D6
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        lines = [
+            _rec("DOCHEAD", None, {"docType": "FOOTPRINT", "uuid": "fp-qfn5"}),
+            _rec("PAD", "q1", {"num": "1", "layerId": 1, "centerX": -80, "centerY": -30, "defaultPad": {"width": 30, "height": 15, "padType": "RECT"}}),
+            _rec("PAD", "q2", {"num": "2", "layerId": 1, "centerX": -80, "centerY": 30, "defaultPad": {"width": 30, "height": 15, "padType": "RECT"}}),
+            _rec("PAD", "q3", {"num": "3", "layerId": 1, "centerX": 80, "centerY": 30, "defaultPad": {"width": 30, "height": 15, "padType": "RECT"}}),
+            _rec("PAD", "q4", {"num": "4", "layerId": 1, "centerX": 80, "centerY": -30, "defaultPad": {"width": 30, "height": 15, "padType": "RECT"}}),
+            _rec("PAD", "qep", {"num": "5", "layerId": 1, "centerX": 0, "centerY": 0, "defaultPad": {"width": 100, "height": 100, "padType": "RECT"}}),
+            _rec("DOCHEAD", None, {"docType": "FOOTPRINT", "uuid": "fp-tp"}),
+            _rec("PAD", "tp1", {"num": "1", "layerId": 1, "centerX": 0, "centerY": 0, "defaultPad": {"width": 50, "height": 50, "padType": "CIRCLE"}}),
+            *_base_epcb_lines([
+                _rec("COMPONENT", "cu_qfn", {"layerId": 1, "x": 1600, "y": 800, "angle": 0}),
+                _rec("ATTR", "aq1", {"parentId": "cu_qfn", "key": "Designator", "value": "U5"}),
+                _rec("ATTR", "aq2", {"parentId": "cu_qfn", "key": "Footprint", "value": "fp-qfn5"}),
+                _rec("PAD_NET", '["PAD_NET","cu_qfn","5","qep"]', {"padNet": "GND"}),
+                _rec("VIA", "v_epad", {"netName": "GND", "centerX": 1600, "centerY": 800, "holeDiameter": 12, "viaDiameter": 24}),
+                _rec("COMPONENT", "ctp", {"layerId": 1, "x": 1600, "y": 400, "angle": 0}),
+                _rec("ATTR", "atp1", {"parentId": "ctp", "key": "Designator", "value": "TP1"}),
+                _rec("ATTR", "atp2", {"parentId": "ctp", "key": "Footprint", "value": "fp-tp"}),
+                _rec("PAD_NET", '["PAD_NET","ctp","1","tp1"]', {"padNet": "GND"}),
+                _rec("VIA", "v_tp", {"netName": "GND", "centerX": 1600, "centerY": 400, "holeDiameter": 12, "viaDiameter": 24}),
+            ]),
+        ]
+        ep = Path(tmp.name) / "pcb" / "E.epcb2"
+        ep.parent.mkdir(parents=True)
+        ep.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.assertEqual([f for f in run_process(load_board(ep)) if f["rule"] == "D6"], [])
+
+    def test_d7_90_deg_corner_vs_45_deg_and_pad_via_tjunction_exemptions(self):
+        # 1) 自由悬空 90° 拐角 (1500, 1000) -> 检出 1 条 D7 建议
+        b_90 = self._board([
+            _rec("LINE", "r90_a", {"netName": "VCC", "layerId": 1, "startX": 1300, "startY": 1000, "endX": 1500, "endY": 1000, "width": 10}),
+            _rec("LINE", "r90_b", {"netName": "VCC", "layerId": 1, "startX": 1500, "startY": 1000, "endX": 1500, "endY": 1200, "width": 10}),
+        ])
+        d7 = [f for f in run_process(b_90) if f["rule"] == "D7"]
+        self.assertEqual(len(d7), 1)
+        self.assertEqual(d7[0]["severity"], "建议")
+
+        # 2) T 型三叉、同网过孔中心正交转弯、同网焊盘中心正交进出、短臂 < 0.25 mm -> 全部自动豁免（0 误报）
+        b_exempt = self._board([
+            # T 型三叉：在 (1500, 1000) 汇合 3 条同网线段
+            _rec("LINE", "tj_1", {"netName": "VCC", "layerId": 1, "startX": 1300, "startY": 1000, "endX": 1500, "endY": 1000, "width": 10}),
+            _rec("LINE", "tj_2", {"netName": "VCC", "layerId": 1, "startX": 1500, "startY": 1000, "endX": 1700, "endY": 1000, "width": 10}),
+            _rec("LINE", "tj_3", {"netName": "VCC", "layerId": 1, "startX": 1500, "startY": 1000, "endX": 1500, "endY": 1200, "width": 10}),
+            # 过孔中心正交进出：(1800, 600) 有同网过孔
+            _rec("LINE", "vc_1", {"netName": "GND", "layerId": 2, "startX": 1600, "startY": 600, "endX": 1800, "endY": 600, "width": 10}),
+            _rec("LINE", "vc_2", {"netName": "GND", "layerId": 2, "startX": 1800, "startY": 600, "endX": 1800, "endY": 800, "width": 10}),
+            _rec("VIA",  "vc_v", {"netName": "GND", "centerX": 1800, "centerY": 600, "holeDiameter": 12, "viaDiameter": 24}),
+            # R1.1 (360, 600) 焊盘中心正交出线（与已有 tv1 垂直）
+            _rec("LINE", "pc_1", {"netName": "VCC", "layerId": 1, "startX": 360, "startY": 600, "endX": 200, "endY": 600, "width": 10}),
+            # 短臂 < 0.25 mm（5 mil = 0.127 mm）
+            _rec("LINE", "sa_1", {"netName": "GND", "layerId": 1, "startX": 1300, "startY": 300, "endX": 1500, "endY": 300, "width": 10}),
+            _rec("LINE", "sa_2", {"netName": "GND", "layerId": 1, "startX": 1500, "startY": 300, "endX": 1500, "endY": 305, "width": 10}),
+        ])
+        self.assertEqual([f for f in run_process(b_exempt) if f["rule"] == "D7"], [])
+
+    def test_d7_angle_boundary_84_vs_90_vs_96_degrees(self):
+        # 88° 落在 [85°, 95°] 内 -> 报 D7；135° 标准 45° 斜角 -> 不报 D7
+        b_88 = self._board([
+            _rec("LINE", "a1", {"netName": "VCC", "layerId": 1, "startX": 1300, "startY": 1000, "endX": 1500, "endY": 1000, "width": 10}),
+            _rec("LINE", "a2", {"netName": "VCC", "layerId": 1, "startX": 1500, "startY": 1000, "endX": 1507, "endY": 1200, "width": 10}),
+        ])
+        self.assertEqual(len([f for f in run_process(b_88) if f["rule"] == "D7"]), 1)
+
+        b_135 = self._board([
+            _rec("LINE", "b1", {"netName": "VCC", "layerId": 1, "startX": 1300, "startY": 1000, "endX": 1500, "endY": 1000, "width": 10}),
+            _rec("LINE", "b2", {"netName": "VCC", "layerId": 1, "startX": 1500, "startY": 1000, "endX": 1650, "endY": 1150, "width": 10}),
+        ])
+        self.assertEqual([f for f in run_process(b_135) if f["rule"] == "D7"], [])
+
+    def test_geom_rings_hole_parity_and_arc_sampling(self):
+        from preflight.geom import arc_points, point_in_rings, rings_overlap_via
+
+        pts = arc_points((10.0, 0.0), (0.0, 10.0), 90.0, n=8)
+        self.assertEqual(len(pts), 8)
+        self.assertAlmostEqual(pts[-1][0], 0.0, places=4)
+        self.assertAlmostEqual(pts[-1][1], 10.0, places=4)
+
+        outer = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)]
+        hole = [(5.0, 5.0), (15.0, 5.0), (15.0, 15.0), (5.0, 15.0)]
+        rings = [outer, hole]
+        self.assertTrue(point_in_rings(2.0, 2.0, rings))
+        self.assertFalse(point_in_rings(10.0, 10.0, rings))
+        self.assertIsNone(rings_overlap_via(rings, 10.0, 10.0, 1.0))
+        self.assertIsNotNone(rings_overlap_via(rings, 2.0, 2.0, 0.5))
+
+    def test_d6_board_rule_solder_mask_expansion_fallback(self):
+        # 焊盘未单独设 topSolderExpansion（None）时继承板级 RULE solderMaskExpansion=3.5 mil -> 触发 D6 必改
+        b_rule = self._board([
+            _rec("RULE", '["RULE","solderMaskExpansion","Default"]', {"ruleContext": {"padTopExpan": 3.5}}),
+            _rec("PAD", "sp1", {"num": "1", "layerId": 1, "netName": "VCC", "centerX": 1500, "centerY": 600,
+                                "defaultPad": {"width": 20, "height": 40, "padType": "RECT"}, "topSolderExpansion": None}),
+            _rec("PAD", "sp2", {"num": "2", "layerId": 1, "netName": "GND", "centerX": 1526, "centerY": 600,
+                                "defaultPad": {"width": 20, "height": 40, "padType": "RECT"}, "topSolderExpansion": None}),
+        ])
+        d6 = [f for f in run_process(b_rule) if f["rule"] == "D6"]
+        self.assertEqual(len(d6), 1)
+        self.assertEqual(d6[0]["severity"], "必改")
+
+    def test_e5_poured_polygon_bridges_disconnected_same_net_pads(self):
+        # 两个无走线直接相连的底层独立 GND 焊盘被同一块 POURED 实心铺铜覆盖 -> E5 判定已连通
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        lines = [
+            _rec("DOCHEAD", None, {"docType": "PCB", "uuid": "pcb-p5"}),
+            _rec("LAYER", '["LAYER",1]', {"layerType": "TOP", "layerName": "Top Layer", "use": True}),
+            _rec("LAYER", '["LAYER",2]', {"layerType": "BOTTOM", "layerName": "Bottom Layer", "use": True}),
+            _rec("PAD", "gp1", {"num": "1", "layerId": 2, "netName": "GND", "centerX": 200, "centerY": 200,
+                                "defaultPad": {"width": 40, "height": 40, "padType": "RECT"}}),
+            _rec("PAD", "gp2", {"num": "2", "layerId": 2, "netName": "GND", "centerX": 1200, "centerY": 800,
+                                "defaultPad": {"width": 40, "height": 40, "padType": "RECT"}}),
+            _rec("POUR", "q1", {"netName": "GND", "layerId": 2, "name": "G",
+                                "path": [[100, 100, "L", 1500, 100, 1500, 1000, 100, 1000, 100, 100]]}),
+            _rec("POURED", '["POURED","q1"]', {"pourFill": [{"strokeWidth": 0, "fill": True, "path": [
+                [10.0, 10.0, "L", 150.0, 10.0, 150.0, 100.0, 10.0, 100.0, 10.0, 10.0],
+            ]}]}),
+        ]
+        ep = Path(tmp.name) / "p.epcb2"
+        ep.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.assertEqual([f for f in run_electrical(load_board(ep)) if f["rule"] == "E5"], [])
+
+    def test_e7_rotated_and_mirrored_schematic_symbol_pin_alignment(self):
+        # 验证原理图器件 rotation=90 + isMirror=True 的逆时针旋转再 X 镜像引脚坐标变换零误差
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        # 局部引脚 (20, 10) -> 逆时针 90° 得 (-10, 20) -> isMirror 取反 dx 得 (+10, 20) -> 加中心 (100, 100) = (110, 120)
+        sch_lines = [
+            _rec("DOCHEAD", None, {"docType": "SYMBOL", "uuid": "s_rm"}),
+            _rec("PIN", "p1", {"partId": "M", "x": 20, "y": 10}),
+            _rec("ATTR", "p1m", {"parentId": "p1", "key": "Pin Number", "value": "1"}),
+            _rec("DOCHEAD", None, {"docType": "SCH_PAGE", "uuid": "pg"}),
+            _rec("COMPONENT", "cm1", {"partId": "M", "x": 100, "y": 100, "rotation": 90, "isMirror": True}),
+            _rec("ATTR", "cm1s", {"parentId": "cm1", "key": "Symbol", "value": "s_rm"}),
+            _rec("ATTR", "cm1r", {"parentId": "cm1", "key": "Designator", "value": "U9"}),
+            _rec("WIRE", "w1", {"zIndex": 1}),
+            _rec("ATTR", "w1n", {"parentId": "w1", "key": "NET", "value": "SIG_OK"}),
+            _rec("LINE", "l1", {"startX": 110, "startY": 120, "endX": 150, "endY": 120, "lineGroup": "w1"}),
+        ]
+        p = root / "sch" / "Schematic1" / "P1.esch2"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("\n".join(sch_lines) + "\n", encoding="utf-8")
+        sch = load_schematic(root)
+        self.assertEqual(sch.components["U9"].pins[0].net, "SIG_OK")
+        self.assertEqual([f for f in run_electrical(Board(pcb_uuid=None), schematic=sch) if f["rule"] == "E7"], [])
+
+    def test_d6_zero_numbered_signal_pad_not_exempt_and_d7_duplicate_track_corner_caught(self):
+        # Astra P2-02：普通 0 起始编号的小尺寸信号焊盘（非多脚芯片大散热盘）打开放过孔必须报 D6 必改
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        lines_p2 = [
+            _rec("DOCHEAD", None, {"docType": "FOOTPRINT", "uuid": "fp_zero"}),
+            _rec("PAD", "pz0", {"num": "0", "layerId": 1, "centerX": -30, "centerY": 0,
+                                "defaultPad": {"width": 24, "height": 32, "padType": "RECT"}}),
+            _rec("PAD", "pz1", {"num": "1", "layerId": 1, "centerX": 30, "centerY": 0,
+                                "defaultPad": {"width": 24, "height": 32, "padType": "RECT"}}),
+            _rec("DOCHEAD", None, {"docType": "PCB", "uuid": "pcb_z"}),
+            _rec("LAYER", '["LAYER",1]', {"layerType": "TOP", "layerName": "Top Layer", "use": True}),
+            _rec("LAYER", '["LAYER",2]', {"layerType": "BOTTOM", "layerName": "Bottom Layer", "use": True}),
+            _rec("COMPONENT", "cz1", {"layerId": 1, "x": 500, "y": 500, "angle": 0}),
+            _rec("ATTR", "czr", {"parentId": "cz1", "key": "Designator", "value": "U2"}),
+            _rec("ATTR", "czf", {"parentId": "cz1", "key": "Footprint", "value": "fp_zero"}),
+            _rec("PAD_NET", '["PAD_NET","cz1","0","pz0"]', {"padNet": "SIG0"}),
+            _rec("PAD_NET", '["PAD_NET","cz1","1","pz1"]', {"padNet": "GND"}),
+            _rec("VIA", "vz0", {"netName": "SIG0", "centerX": 470, "centerY": 500, "holeDiameter": 12, "viaDiameter": 24}),
+            # Astra P2-03：重复叠加的完全共线走线段不得掩盖 (1300, 800) 处的 90° 直角
+            _rec("LINE", "ra1", {"netName": "SIG0", "layerId": 1, "startX": 1100, "startY": 800, "endX": 1300, "endY": 800, "width": 10}),
+            _rec("LINE", "ra1_dup", {"netName": "SIG0", "layerId": 1, "startX": 1100, "startY": 800, "endX": 1300, "endY": 800, "width": 10}),
+            _rec("LINE", "ra2", {"netName": "SIG0", "layerId": 1, "startX": 1300, "startY": 800, "endX": 1300, "endY": 1000, "width": 10}),
+        ]
+        ep = Path(tmp.name) / "z.epcb2"
+        ep.write_text("\n".join(lines_p2) + "\n", encoding="utf-8")
+        proc = run_process(load_board(ep))
+        self.assertEqual(len([f for f in proc if f["rule"] == "D6" and f["severity"] == "必改"]), 1)
+        self.assertEqual(len([f for f in proc if f["rule"] == "D7"]), 1)
 
 
 if __name__ == "__main__":
